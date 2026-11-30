@@ -1724,7 +1724,10 @@ public struct MyBetterLifeRootView: View {
                 // Handled inline by CommandPaletteView's interactive theme picker.
                 break
             case .openSettings:
-                isProfileSettingsPresented = true
+                // Defer slightly so the Command Palette sheet finishes dismissing before presenting another sheet.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    isProfileSettingsPresented = true
+                }
             }
 
         case .selectTheme(let preset):
