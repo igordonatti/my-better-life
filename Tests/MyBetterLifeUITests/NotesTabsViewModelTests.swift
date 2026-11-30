@@ -224,4 +224,51 @@ struct NotesTabsViewModelTests {
         #expect(vm.selectedNoteItemID == noteID)
         #expect(vm.selectedItem == nil)
     }
+
+    @Test("Moving a nested subnote back to root persists parentNoteID == nil and preserves its own subnotes")
+    func movingNestedSubnoteBackToRootPersistsNilParent() {
+        let store = PlannerStore(inMemory: true)
+        let vm = PlannerViewModel()
+
+        let parent = vm.createStandaloneNote(in: store)
+        var updatedParent = store.note(for: parent.id)!
+        updatedParent.title = "Orquestração"
+        store.upsertNote(updatedParent)
+
+        let child = vm.createSubnote(
+            title: "AWS Certifications",
+            parentNote: updatedParent,
+            appendWikiLinkToParent: false,
+            openCreated: false,
+            in: store
+        )!
+        let grandchild = vm.createSubnote(
+            title: "SAA-C03",
+            parentNote: child,
+            appendWikiLinkToParent: false,
+            openCreated: false,
+            in: store
+        )!
+
+        #expect(store.note(for: child.id)?.parentNoteID == parent.id)
+        #expect(store.note(for: grandchild.id)?.parentNoteID == child.id)
+
+        // Un-nest child to root level
+        vm.moveNote(child, toParentID: nil, in: store)
+
+        let reloadedChild = store.note(for: child.id)
+        #expect(reloadedChild != nil)
+        #expect(reloadedChild?.parentNoteID == nil)
+        #expect(SecondBrainEngine.childNotes(of: parent.id, in: store.notes).isEmpty)
+        #expect(SecondBrainEngine.ancestorPath(for: reloadedChild!, in: store.notes).isEmpty)
+        // Grandchild stays under the moved note
+        #expect(store.note(for: grandchild.id)?.parentNoteID == child.id)
+        #expect(SecondBrainEngine.ancestorPath(for: store.note(for: grandchild.id)!, in: store.notes).map(\.id) == [child.id])
+
+        // Moving an already-root note to nil is a safe no-op
+        let updatedAtBeforeNoOp = reloadedChild!.updatedAt
+        vm.moveNote(reloadedChild!, toParentID: nil, in: store)
+        #expect(store.note(for: child.id)?.parentNoteID == nil)
+        #expect(store.note(for: child.id)?.updatedAt == updatedAtBeforeNoOp)
+    }
 }

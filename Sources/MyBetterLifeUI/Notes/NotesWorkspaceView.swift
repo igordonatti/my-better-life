@@ -39,7 +39,11 @@ public struct NotesWorkspaceView: View {
     @State private var isExportPresented: Bool = false
     @State private var phoneNavSelection: String? = nil
     @State private var collapsedParentIDs: Set<UUID> = []
+    @State private var draggingNoteID: UUID? = nil
     @State private var dropTargetNoteID: UUID? = nil
+    @State private var isHeaderRootDropTargeted: Bool = false
+    @State private var isTopRootDropTargeted: Bool = false
+    @State private var isBottomRootDropTargeted: Bool = false
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -161,6 +165,19 @@ public struct NotesWorkspaceView: View {
         }
     }
 
+    private var isRootDropTargeted: Bool {
+        isHeaderRootDropTargeted || isTopRootDropTargeted || isBottomRootDropTargeted
+    }
+
+    private var isDraggingNestedNote: Bool {
+        guard let nid = draggingNoteID, let note = store.note(for: nid) else { return false }
+        return note.parentNoteID != nil
+    }
+
+    private var shouldShowRootDropZone: Bool {
+        isDraggingNestedNote || isRootDropTargeted
+    }
+
     // MARK: - Left Notes List Pane
 
     private var notesListPane: some View {
@@ -168,6 +185,12 @@ public struct NotesWorkspaceView: View {
             listHeader
             filtersBar
             Divider()
+
+            #if os(macOS)
+            if shouldShowRootDropZone {
+                rootDropZoneBanner
+            }
+            #endif
 
             if filteredItems.isEmpty {
                 VStack(spacing: 12) {
@@ -194,6 +217,24 @@ public struct NotesWorkspaceView: View {
                 .padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                #if os(macOS)
+                GeometryReader { proxy in
+                    ScrollView(.vertical) {
+                        VStack(spacing: 0) {
+                            LazyVStack(spacing: 5) {
+                                ForEach(displayedRows) { row in
+                                    noteRow(for: row)
+                                }
+                            }
+                            .padding(10)
+
+                            rootBottomDropArea
+                                .frame(maxWidth: .infinity, minHeight: 72, maxHeight: .infinity)
+                        }
+                        .frame(minHeight: proxy.size.height, alignment: .top)
+                    }
+                }
+                #else
                 ScrollView(.vertical) {
                     LazyVStack(spacing: 5) {
                         ForEach(displayedRows) { row in
@@ -202,10 +243,100 @@ public struct NotesWorkspaceView: View {
                     }
                     .padding(10)
                 }
+                #endif
             }
         }
         .background(AppTheme.canvasBackground)
+        #if os(macOS)
+        .animation(.easeInOut(duration: 0.15), value: shouldShowRootDropZone)
+        .onChange(of: isHeaderRootDropTargeted) { _, targeted in
+            if !targeted { scheduleDragStateCleanupIfReleased() }
+        }
+        .onChange(of: isTopRootDropTargeted) { _, targeted in
+            if !targeted { scheduleDragStateCleanupIfReleased() }
+        }
+        .onChange(of: isBottomRootDropTargeted) { _, targeted in
+            if !targeted { scheduleDragStateCleanupIfReleased() }
+        }
+        .onChange(of: dropTargetNoteID) { _, target in
+            if target == nil { scheduleDragStateCleanupIfReleased() }
+        }
+        .onHover { _ in
+            if draggingNoteID != nil { scheduleDragStateCleanupIfReleased() }
+        }
+        #endif
     }
+
+    #if os(macOS)
+    private var rootDropZoneBanner: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "arrow.up.to.line")
+                .font(.caption.weight(.bold))
+            Text("Soltar aqui para mover para a raiz")
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(isRootDropTargeted ? Color.accentColor : .secondary)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 9)
+        .padding(.horizontal, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(isRootDropTargeted ? Color.accentColor.opacity(0.16) : AppTheme.secondarySurface.opacity(0.65))
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(
+                    isRootDropTargeted ? Color.accentColor : Color.accentColor.opacity(0.45),
+                    style: StrokeStyle(lineWidth: isRootDropTargeted ? 1.6 : 1.1, dash: [5, 3])
+                )
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
+        .contentShape(Rectangle())
+        .onDrop(of: [.utf8PlainText, .plainText, .text], isTargeted: $isTopRootDropTargeted) { providers in
+            handleRootDrop(providers)
+        }
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    private var rootBottomDropArea: some View {
+        VStack(spacing: 0) {
+            if isBottomRootDropTargeted || isDraggingNestedNote {
+                HStack(spacing: 7) {
+                    Image(systemName: "arrow.up.to.line")
+                        .font(.caption.weight(.bold))
+                    Text("Soltar aqui para mover para a raiz")
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(isBottomRootDropTargeted ? Color.accentColor : .secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 12)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(isBottomRootDropTargeted ? Color.accentColor.opacity(0.16) : AppTheme.secondarySurface.opacity(0.4))
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(
+                            isBottomRootDropTargeted ? Color.accentColor : Color.accentColor.opacity(0.35),
+                            style: StrokeStyle(lineWidth: isBottomRootDropTargeted ? 1.6 : 1.0, dash: [5, 3])
+                        )
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 2)
+                .padding(.bottom, 10)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .contentShape(Rectangle())
+        .onDrop(of: [.utf8PlainText, .plainText, .text], isTargeted: $isBottomRootDropTargeted) { providers in
+            handleRootDrop(providers)
+        }
+    }
+    #endif
 
     private var listHeader: some View {
         HStack(spacing: 8) {
@@ -249,6 +380,13 @@ public struct NotesWorkspaceView: View {
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 8)
+        #if os(macOS)
+        .background(isHeaderRootDropTargeted ? Color.accentColor.opacity(0.10) : Color.clear)
+        .contentShape(Rectangle())
+        .onDrop(of: [.utf8PlainText, .plainText, .text], isTargeted: $isHeaderRootDropTargeted) { providers in
+            handleRootDrop(providers)
+        }
+        #endif
     }
 
     private var filtersBar: some View {
@@ -515,29 +653,51 @@ public struct NotesWorkspaceView: View {
         #if os(macOS)
         .onDrag {
             guard let nid = noteID else { return NSItemProvider() }
+            withAnimation(.easeInOut(duration: 0.15)) {
+                draggingNoteID = nid
+            }
             return NSItemProvider(object: NoteHierarchyDragPayload.encode(nid) as NSString)
         }
         .onDrop(of: [.utf8PlainText, .plainText, .text], isTargeted: Binding(
             get: { isDropTarget },
             set: { targeted in
                 guard let nid = noteID else { return }
-                dropTargetNoteID = targeted ? nid : (dropTargetNoteID == nid ? nil : dropTargetNoteID)
+                if targeted {
+                    let canAccept: Bool
+                    if let draggedID = draggingNoteID {
+                        canAccept = SecondBrainEngine.canReparent(noteID: draggedID, toParentID: nid, in: store.notes)
+                    } else {
+                        canAccept = true
+                    }
+                    dropTargetNoteID = canAccept ? nid : nil
+                } else if dropTargetNoteID == nid {
+                    dropTargetNoteID = nil
+                }
             }
         )) { providers in
-            guard let targetID = noteID else { return false }
+            guard let targetID = noteID else {
+                clearDragState()
+                return false
+            }
             for provider in providers where provider.canLoadObject(ofClass: NSString.self) {
                 _ = provider.loadObject(ofClass: NSString.self) { object, _ in
                     guard let str = object as? String,
                           let draggedID = NoteHierarchyDragPayload.decode(str) else { return }
                     Task { @MainActor in
                         if let draggedNote = store.note(for: draggedID) {
-                            viewModel.moveNote(draggedNote, toParentID: targetID, in: store)
-                            collapsedParentIDs.remove(targetID)
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                viewModel.moveNote(draggedNote, toParentID: targetID, in: store)
+                                collapsedParentIDs.remove(targetID)
+                                clearDragState()
+                            }
+                        } else {
+                            clearDragState()
                         }
                     }
                 }
                 return true
             }
+            clearDragState()
             return false
         }
         #endif
@@ -569,9 +729,21 @@ public struct NotesWorkspaceView: View {
                     Label("Nova subnota aqui", systemImage: "doc.badge.plus")
                 }
 
+                if note.parentNoteID != nil {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            viewModel.moveNote(note, toParentID: nil, in: store)
+                        }
+                    } label: {
+                        Label("Mover para o nível raiz", systemImage: "arrow.up.to.line")
+                    }
+                }
+
                 Menu {
                     Button {
-                        viewModel.moveNote(note, toParentID: nil, in: store)
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            viewModel.moveNote(note, toParentID: nil, in: store)
+                        }
                     } label: {
                         Label("Raiz (sem nota pai)", systemImage: note.parentNoteID == nil ? "checkmark" : "arrow.up.to.line")
                     }
@@ -645,6 +817,48 @@ public struct NotesWorkspaceView: View {
     }
 
     // MARK: - Helpers
+
+    #if os(macOS)
+    private func clearDragState() {
+        draggingNoteID = nil
+        dropTargetNoteID = nil
+        isHeaderRootDropTargeted = false
+        isTopRootDropTargeted = false
+        isBottomRootDropTargeted = false
+    }
+
+    private func scheduleDragStateCleanupIfReleased() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            if NSEvent.pressedMouseButtons == 0 {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    clearDragState()
+                }
+            }
+        }
+    }
+
+    private func handleRootDrop(_ providers: [NSItemProvider]) -> Bool {
+        for provider in providers where provider.canLoadObject(ofClass: NSString.self) {
+            _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                guard let str = object as? String,
+                      let draggedID = NoteHierarchyDragPayload.decode(str) else { return }
+                Task { @MainActor in
+                    if let draggedNote = store.note(for: draggedID) {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            viewModel.moveNote(draggedNote, toParentID: nil, in: store)
+                            clearDragState()
+                        }
+                    } else {
+                        clearDragState()
+                    }
+                }
+            }
+            return true
+        }
+        clearDragState()
+        return false
+    }
+    #endif
 
     private func createNewNote() {
         let note = viewModel.createStandaloneNote(in: store)
