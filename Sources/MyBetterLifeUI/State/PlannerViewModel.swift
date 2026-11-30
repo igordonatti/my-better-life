@@ -47,6 +47,61 @@ public enum SelectedItemRef: Equatable, Hashable, Sendable {
     case virtualOccurrence(seriesID: UUID, dayStart: Date)
 }
 
+/// Identifies a tab in the unified persistent right-hand editor panel shared across Agenda & Notes.
+public enum UnifiedEditorTabRef: Equatable, Hashable, Sendable {
+    case agendaItem(SelectedItemRef)
+    case note(String)
+}
+
+/// Resolved representation of a tab in the unified persistent right-hand editor panel.
+public enum ResolvedUnifiedEditorTab: Identifiable {
+    case agendaItem(ref: SelectedItemRef, occurrence: DayOccurrence)
+    case note(UnifiedNoteItem)
+
+    public var tabRef: UnifiedEditorTabRef {
+        switch self {
+        case .agendaItem(let ref, _):
+            return .agendaItem(ref)
+        case .note(let item):
+            return .note(item.id)
+        }
+    }
+
+    public var id: UnifiedEditorTabRef { tabRef }
+
+    public var title: String {
+        switch self {
+        case .agendaItem(_, let occ):
+            return occ.title.isEmpty ? L10n.untitledBlock : occ.title
+        case .note(let item):
+            return item.title.isEmpty ? L10n.untitledNote : item.title
+        }
+    }
+
+    public var accentColorHex: String {
+        switch self {
+        case .agendaItem(_, let occ):
+            return occ.category?.colorHex ?? AppTheme.defaultAccentHex
+        case .note(let item):
+            return item.category?.colorHex ?? AppTheme.defaultAccentHex
+        }
+    }
+
+    public var detachedTarget: DetachedEditorTarget? {
+        switch self {
+        case .agendaItem(let ref, _):
+            return DetachedEditorTarget(from: ref)
+        case .note(let item):
+            if let standalone = item.standaloneNote {
+                return .standaloneNote(standalone.id)
+            } else if let block = item.agendaBlock {
+                return .block(block.id)
+            }
+            return nil
+        }
+    }
+}
+
 /// Captures a pending recurring edit or delete waiting for the user's scope decision.
 public struct PendingRecurrenceDecision: Identifiable, Sendable {
     public enum ActionKind: Sendable {
@@ -112,10 +167,19 @@ public final class PlannerViewModel {
     public var viewMode: PlannerViewMode = .day
     public var selectedCategoryFilterID: UUID? = nil
 
+    // Unified persistent right-hand editor tabs (shared across Agenda & Notes)
+    public var openEditorTabs: [UnifiedEditorTabRef] = []
+    public var activeEditorTab: UnifiedEditorTabRef? = nil
+
     // Agenda selection, Multi-selection, Clipboard, Undo & Inspector tabs
     public var selectedItem: SelectedItemRef? = nil
     public var selectedItems: Set<SelectedItemRef> = []
-    public var openBlockTabs: [SelectedItemRef] = []
+    public var openBlockTabs: [SelectedItemRef] {
+        openEditorTabs.compactMap { tab in
+            if case .agendaItem(let ref) = tab { return ref }
+            return nil
+        }
+    }
     public var copiedBlocks: [CopiedBlockSnapshot] = []
     public var clipboardToastMessage: String? = nil
     public private(set) var deletionUndoStack: [DeletionUndoEntry] = []
@@ -130,7 +194,12 @@ public final class PlannerViewModel {
     public var notesFilterByDay: Bool = false
     public var notesSearchQuery: String = ""
     public var selectedNoteItemID: String? = nil
-    public var openNoteTabs: [String] = []
+    public var openNoteTabs: [String] {
+        openEditorTabs.compactMap { tab in
+            if case .note(let id) = tab { return id }
+            return nil
+        }
+    }
     public var shouldFocusNoteTitleField: Bool = false
 
     public var pendingRecurrenceDecision: PendingRecurrenceDecision? = nil
@@ -178,64 +247,103 @@ public final class PlannerViewModel {
         }
     }
 
-    // MARK: - Selection & Inspector Tabs
+    // MARK: - Selection & Unified Persistent Editor Tabs
 
-    public func openTab(_ ref: SelectedItemRef, focusTitle: Bool = false) {
-        shouldFocusTitleField = focusTitle
-        if !openBlockTabs.contains(ref) {
-            openBlockTabs.append(ref)
+    public func openEditorTab(_ tab: UnifiedEditorTabRef, focusTitle: Bool = false) {
+        if !openEditorTabs.contains(tab) {
+            openEditorTabs.append(tab)
         }
-        selectedItem = ref
-        selectedItems = [ref]
+        activeEditorTab = tab
+        switch tab {
+        case .agendaItem(let ref):
+            shouldFocusTitleField = focusTitle
+            selectedItem = ref
+            selectedItems = [ref]
+            selectedNoteItemID = nil
+            #if os(iOS)
+            isPhoneEditorSheetPresented = true
+            #endif
+        case .note(let itemID):
+            shouldFocusNoteTitleField = focusTitle
+            selectedNoteItemID = itemID
+            selectedItem = nil
+            selectedItems.removeAll()
+        }
         #if os(macOS)
         if !focusTitle {
             NSApp?.keyWindow?.makeFirstResponder(nil)
         }
-        #elseif os(iOS)
-        isPhoneEditorSheetPresented = true
         #endif
     }
 
-    public func closeTab(_ ref: SelectedItemRef) {
-        selectedItems.remove(ref)
-        guard let idx = openBlockTabs.firstIndex(of: ref) else {
-            if selectedItem == ref { selectedItem = nil }
+    public func closeEditorTab(_ tab: UnifiedEditorTabRef) {
+        if case .agendaItem(let ref) = tab {
+            selectedItems.remove(ref)
+        }
+        guard let idx = openEditorTabs.firstIndex(of: tab) else {
+            if activeEditorTab == tab {
+                activeEditorTab = nil
+            }
+            switch tab {
+            case .agendaItem(let ref):
+                if selectedItem == ref { selectedItem = nil }
+            case .note(let id):
+                if selectedNoteItemID == id { selectedNoteItemID = nil }
+            }
             return
         }
-        openBlockTabs.remove(at: idx)
-        if selectedItem == ref {
-            if openBlockTabs.isEmpty {
+
+        openEditorTabs.remove(at: idx)
+        if activeEditorTab == tab {
+            if openEditorTabs.isEmpty {
+                activeEditorTab = nil
                 selectedItem = nil
+                selectedNoteItemID = nil
                 isPhoneEditorSheetPresented = false
             } else {
-                let nextIdx = min(idx, openBlockTabs.count - 1)
-                let next = openBlockTabs[nextIdx]
-                selectedItem = next
-                selectedItems = [next]
+                let nextIdx = min(idx, openEditorTabs.count - 1)
+                let next = openEditorTabs[nextIdx]
+                activeEditorTab = next
+                switch next {
+                case .agendaItem(let nextRef):
+                    selectedItem = nextRef
+                    selectedItems = [nextRef]
+                    selectedNoteItemID = nil
+                case .note(let nextNoteID):
+                    selectedNoteItemID = nextNoteID
+                    selectedItem = nil
+                    selectedItems.removeAll()
+                }
+            }
+        } else {
+            switch tab {
+            case .agendaItem(let ref):
+                if selectedItem == ref { selectedItem = nil }
+            case .note(let id):
+                if selectedNoteItemID == id { selectedNoteItemID = nil }
             }
         }
     }
 
-    /// Closes the currently active block tab (Agenda) or note tab (Notes) (`⌘W` on macOS).
+    public func openTab(_ ref: SelectedItemRef, focusTitle: Bool = false) {
+        openEditorTab(.agendaItem(ref), focusTitle: focusTitle)
+    }
+
+    public func closeTab(_ ref: SelectedItemRef) {
+        closeEditorTab(.agendaItem(ref))
+    }
+
+    /// Closes the currently active tab in the unified right-hand tab bar (`⌘W` on macOS),
+    /// regardless of whether Agenda or Notes is currently selected.
     /// Returns `true` if a tab was closed (so the app window itself does not close).
     @discardableResult
     public func closeActiveTab() -> Bool {
-        switch selectedSection {
-        case .agenda:
-            guard let current = selectedItem,
-                  openBlockTabs.contains(current) else {
-                return false
-            }
-            closeTab(current)
-            return true
-        case .notes:
-            guard let currentNoteID = selectedNoteItemID,
-                  openNoteTabs.contains(currentNoteID) else {
-                return false
-            }
-            closeNoteTab(currentNoteID)
-            return true
+        guard let current = activeEditorTab,
+              openEditorTabs.contains(current) else {
+            return false
         }
+        closeEditorTab(current)
+        return true
     }
 
     public func occurrenceRef(for occurrence: DayOccurrence) -> SelectedItemRef? {
@@ -263,16 +371,24 @@ public final class PlannerViewModel {
                 selectedItems.remove(ref)
                 if selectedItem == ref {
                     selectedItem = selectedItems.first
+                    if let nextPrimary = selectedItem,
+                       openEditorTabs.contains(.agendaItem(nextPrimary)) {
+                        activeEditorTab = .agendaItem(nextPrimary)
+                        selectedNoteItemID = nil
+                    }
                 }
             } else {
                 selectedItems.insert(ref)
                 selectedItem = ref
-                if !openBlockTabs.contains(ref) {
-                    openBlockTabs.append(ref)
+                selectedNoteItemID = nil
+                let tab = UnifiedEditorTabRef.agendaItem(ref)
+                if !openEditorTabs.contains(tab) {
+                    openEditorTabs.append(tab)
                 }
+                activeEditorTab = tab
             }
             #if os(macOS)
-            NSApp.keyWindow?.makeFirstResponder(nil)
+            NSApp?.keyWindow?.makeFirstResponder(nil)
             #endif
         } else {
             openTab(ref, focusTitle: focusTitle)
@@ -637,9 +753,11 @@ public final class PlannerViewModel {
             }
 
             selectedItems.removeAll()
-            selectedItem = openBlockTabs.last
-            if let current = selectedItem {
-                selectedItems = [current]
+            if case .agendaItem(let ref) = activeEditorTab {
+                selectedItem = ref
+                selectedItems = [ref]
+            } else if let lastBlock = openBlockTabs.last, activeEditorTab == nil {
+                openEditorTab(.agendaItem(lastBlock))
             }
             return true
         }
@@ -706,6 +824,60 @@ public final class PlannerViewModel {
         openBlockTabs.compactMap { ref in
             guard let occ = resolveOccurrence(for: ref, in: store) else { return nil }
             return (ref, occ)
+        }
+    }
+
+    public func resolveNoteItem(for itemID: String, in store: PlannerStore) -> UnifiedNoteItem? {
+        NotesLibraryEngine.items(
+            notes: store.notes,
+            blocks: store.blocks,
+            categories: store.categories,
+            attachments: store.attachments,
+            originFilter: .all
+        ).first(where: { $0.id == itemID })
+    }
+
+    public func resolvedUnifiedEditorTabs(in store: PlannerStore) -> [ResolvedUnifiedEditorTab] {
+        guard !openEditorTabs.isEmpty else { return [] }
+        let hasNoteTabs = openEditorTabs.contains {
+            if case .note = $0 { return true }
+            return false
+        }
+        let notesByID: [String: UnifiedNoteItem]
+        if hasNoteTabs {
+            let allNotes = NotesLibraryEngine.items(
+                notes: store.notes,
+                blocks: store.blocks,
+                categories: store.categories,
+                attachments: store.attachments,
+                originFilter: .all
+            )
+            notesByID = Dictionary(uniqueKeysWithValues: allNotes.map { ($0.id, $0) })
+        } else {
+            notesByID = [:]
+        }
+
+        return openEditorTabs.compactMap { tab in
+            switch tab {
+            case .agendaItem(let ref):
+                guard let occ = resolveOccurrence(for: ref, in: store) else { return nil }
+                return .agendaItem(ref: ref, occurrence: occ)
+            case .note(let itemID):
+                guard let item = notesByID[itemID] else { return nil }
+                return .note(item)
+            }
+        }
+    }
+
+    public func resolveActiveUnifiedEditorTab(in store: PlannerStore) -> ResolvedUnifiedEditorTab? {
+        guard let activeEditorTab else { return nil }
+        switch activeEditorTab {
+        case .agendaItem(let ref):
+            guard let occ = resolveOccurrence(for: ref, in: store) else { return nil }
+            return .agendaItem(ref: ref, occurrence: occ)
+        case .note(let itemID):
+            guard let item = resolveNoteItem(for: itemID, in: store) else { return nil }
+            return .note(item)
         }
     }
 
@@ -789,13 +961,18 @@ public final class PlannerViewModel {
         )
         let virtualRef = SelectedItemRef.virtualOccurrence(seriesID: series.id, dayStart: occurrence.dayStart)
         let concreteRef = SelectedItemRef.block(override.id)
-        if let tabIdx = openBlockTabs.firstIndex(where: { ref in
-            if case .virtualOccurrence(let sID, let dStart) = ref {
+        if let tabIdx = openEditorTabs.firstIndex(where: { tab in
+            if case .agendaItem(.virtualOccurrence(let sID, let dStart)) = tab {
                 return sID == series.id && Calendar.current.isDate(dStart, inSameDayAs: occurrence.dayStart)
             }
             return false
         }) {
-            openBlockTabs[tabIdx] = concreteRef
+            openEditorTabs[tabIdx] = .agendaItem(concreteRef)
+        }
+        if case .agendaItem(.virtualOccurrence(let sID, let dStart)) = activeEditorTab,
+           sID == series.id,
+           Calendar.current.isDate(dStart, inSameDayAs: occurrence.dayStart) {
+            activeEditorTab = .agendaItem(concreteRef)
         }
         if case .virtualOccurrence(let sID, let dStart) = selectedItem,
            sID == series.id,
@@ -1460,14 +1637,14 @@ public final class PlannerViewModel {
     }
 
     private func closeTabsForSeries(_ seriesID: UUID) {
-        let matching = openBlockTabs.filter { ref in
-            if case .virtualOccurrence(let sID, _) = ref {
+        let matching = openEditorTabs.filter { tab in
+            if case .agendaItem(.virtualOccurrence(let sID, _)) = tab {
                 return sID == seriesID
             }
             return false
         }
-        for ref in matching {
-            closeTab(ref)
+        for tab in matching {
+            closeEditorTab(tab)
         }
     }
 
@@ -1491,36 +1668,16 @@ public final class PlannerViewModel {
     // MARK: - Notes Workspace CRUD & Agenda Bridge
 
     public func openNoteTab(_ itemID: String, focusTitle: Bool = false) {
-        shouldFocusNoteTitleField = focusTitle
-        if !openNoteTabs.contains(itemID) {
-            openNoteTabs.append(itemID)
-        }
-        selectedNoteItemID = itemID
-        #if os(macOS)
-        if !focusTitle {
-            NSApp?.keyWindow?.makeFirstResponder(nil)
-        }
-        #endif
+        openEditorTab(.note(itemID), focusTitle: focusTitle)
     }
 
     public func closeNoteTab(_ itemID: String) {
-        guard let idx = openNoteTabs.firstIndex(of: itemID) else {
-            if selectedNoteItemID == itemID { selectedNoteItemID = nil }
-            return
-        }
-        openNoteTabs.remove(at: idx)
-        if selectedNoteItemID == itemID {
-            if openNoteTabs.isEmpty {
-                selectedNoteItemID = nil
-            } else {
-                let nextIdx = min(idx, openNoteTabs.count - 1)
-                selectedNoteItemID = openNoteTabs[nextIdx]
-            }
-        }
+        closeEditorTab(.note(itemID))
     }
 
     public func resolvedOpenNoteTabs(in store: PlannerStore) -> [UnifiedNoteItem] {
-        guard !openNoteTabs.isEmpty else { return [] }
+        let noteIDs = openNoteTabs
+        guard !noteIDs.isEmpty else { return [] }
         let allItems = NotesLibraryEngine.items(
             notes: store.notes,
             blocks: store.blocks,
@@ -1529,7 +1686,7 @@ public final class PlannerViewModel {
             originFilter: .all
         )
         let byID = Dictionary(uniqueKeysWithValues: allItems.map { ($0.id, $0) })
-        return openNoteTabs.compactMap { byID[$0] }
+        return noteIDs.compactMap { byID[$0] }
     }
 
     public func selectNoteItem(_ item: UnifiedNoteItem, focusTitle: Bool = false) {

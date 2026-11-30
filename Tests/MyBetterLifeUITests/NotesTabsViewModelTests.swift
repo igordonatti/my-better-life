@@ -129,4 +129,99 @@ struct NotesTabsViewModelTests {
         #expect(vm.selectedNoteItemID == idA)
         #expect(vm.resolvedOpenNoteTabs(in: store).map(\.id) == [idA])
     }
+
+    @Test("Agenda and Notes tabs coexist in unified tab bar and persist across section switches")
+    func agendaAndNotesTabsCoexistAndPersistAcrossSections() {
+        let store = PlannerStore(inMemory: true)
+        let vm = PlannerViewModel()
+        let day = Calendar.current.startOfDay(for: Date())
+
+        // Open an Agenda block tab
+        let block = vm.createTimedBlock(on: day, startMinute: 540, endMinute: 600, in: store)
+        let blockTab = UnifiedEditorTabRef.agendaItem(.block(block.id))
+        #expect(vm.openEditorTabs == [blockTab])
+        #expect(vm.activeEditorTab == blockTab)
+
+        // Create a Note -> opens in the SAME tab bar without closing the Agenda block tab
+        let note = vm.createStandaloneNote(in: store)
+        let noteID = "note-\(note.id.uuidString)"
+        let noteTab = UnifiedEditorTabRef.note(noteID)
+        #expect(vm.selectedSection == .notes)
+        #expect(vm.openEditorTabs == [blockTab, noteTab])
+        #expect(vm.activeEditorTab == noteTab)
+        #expect(vm.selectedNoteItemID == noteID)
+        #expect(vm.selectedItem == nil)
+
+        // Switch back to Agenda -> openEditorTabs and activeEditorTab remain completely intact!
+        vm.selectedSection = .agenda
+        #expect(vm.openEditorTabs == [blockTab, noteTab])
+        #expect(vm.activeEditorTab == noteTab)
+
+        // Open a second Agenda block -> appended after the note tab
+        let block2 = vm.createTimedBlock(on: day, startMinute: 660, endMinute: 720, in: store)
+        let blockTab2 = UnifiedEditorTabRef.agendaItem(.block(block2.id))
+        #expect(vm.openEditorTabs == [blockTab, noteTab, blockTab2])
+        #expect(vm.activeEditorTab == blockTab2)
+
+        // Switch to Notes -> all 3 mixed tabs persist and resolve in exact order
+        vm.selectedSection = .notes
+        let resolved = vm.resolvedUnifiedEditorTabs(in: store)
+        #expect(resolved.map(\.tabRef) == [blockTab, noteTab, blockTab2])
+        #expect(resolved.allSatisfy { $0.detachedTarget != nil })
+        #expect(vm.resolveActiveUnifiedEditorTab(in: store)?.tabRef == blockTab2)
+    }
+
+    @Test("Cmd+W closes active unified tab across sections and selects adjacent tab of any type")
+    func closeActiveTabWorksAcrossMixedTypesAndSections() {
+        let store = PlannerStore(inMemory: true)
+        let vm = PlannerViewModel()
+        let day = Calendar.current.startOfDay(for: Date())
+
+        let block = vm.createTimedBlock(on: day, startMinute: 540, endMinute: 600, in: store)
+        let blockTab = UnifiedEditorTabRef.agendaItem(.block(block.id))
+
+        let note = vm.createStandaloneNote(in: store)
+        let noteTab = UnifiedEditorTabRef.note("note-\(note.id.uuidString)")
+
+        // User switches to Agenda while Note tab is active and presses Cmd+W
+        vm.selectedSection = .agenda
+        #expect(vm.activeEditorTab == noteTab)
+        #expect(vm.closeActiveTab() == true)
+        #expect(vm.openEditorTabs == [blockTab])
+        #expect(vm.activeEditorTab == blockTab)
+        #expect(vm.selectedItem == .block(block.id))
+        #expect(vm.selectedNoteItemID == nil)
+
+        // User switches to Notes while Block tab is active and presses Cmd+W
+        vm.selectedSection = .notes
+        #expect(vm.closeActiveTab() == true)
+        #expect(vm.openEditorTabs.isEmpty)
+        #expect(vm.activeEditorTab == nil)
+        #expect(vm.selectedItem == nil)
+        #expect(vm.closeActiveTab() == false)
+    }
+
+    @Test("Deleting an Agenda block removes it from unified tabs and falls back to open Note tab")
+    func deletingBlockRemovesUnifiedTabAndActivatesOpenNote() {
+        let store = PlannerStore(inMemory: true)
+        let vm = PlannerViewModel()
+        let day = Calendar.current.startOfDay(for: Date())
+
+        let note = vm.createStandaloneNote(in: store)
+        let noteID = "note-\(note.id.uuidString)"
+        let noteTab = UnifiedEditorTabRef.note(noteID)
+
+        let block = vm.createTimedBlock(on: day, startMinute: 600, endMinute: 660, in: store)
+        let blockTab = UnifiedEditorTabRef.agendaItem(.block(block.id))
+        #expect(vm.openEditorTabs == [noteTab, blockTab])
+        #expect(vm.activeEditorTab == blockTab)
+
+        let occ = vm.resolveOccurrence(for: .block(block.id), in: store)!
+        vm.requestDelete(occurrence: occ, in: store)
+
+        #expect(vm.openEditorTabs == [noteTab])
+        #expect(vm.activeEditorTab == noteTab)
+        #expect(vm.selectedNoteItemID == noteID)
+        #expect(vm.selectedItem == nil)
+    }
 }

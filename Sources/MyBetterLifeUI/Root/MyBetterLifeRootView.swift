@@ -27,8 +27,11 @@ public struct MyBetterLifeRootView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isDropPrimaryTargeted: Bool = false
     @State private var isDropSecondaryTargeted: Bool = false
-    @State private var tearingOffTabRef: SelectedItemRef? = nil
+    @State private var tearingOffTabRef: UnifiedEditorTabRef? = nil
     @State private var isTearOffThresholdReached: Bool = false
+    @State private var exportDocument: MarkdownFileDocument? = nil
+    @State private var exportFilename: String = "nota.md"
+    @State private var isExportPresented: Bool = false
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -256,15 +259,24 @@ public struct MyBetterLifeRootView: View {
         } message: {
             Text(recurrenceDialogMessage)
         }
+        .fileExporter(
+            isPresented: $isExportPresented,
+            document: exportDocument,
+            contentType: .markdownDocument,
+            defaultFilename: exportFilename
+        ) { _ in
+            exportDocument = nil
+        }
     }
 
-    // MARK: - macOS Adaptive Workspace (Native Sidebar + Agenda/Notes Detail + Inspector)
+    // MARK: - macOS Adaptive Workspace (Native Sidebar + Agenda/Notes Detail + Shared Persistent Editor)
 
     #if os(macOS)
     private var macOSLayout: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebarContent
                 .navigationSplitViewColumnWidth(min: 252, ideal: 266, max: 300)
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
                 if let alert = reminderCoordinator.activeInAppAlert {
@@ -286,33 +298,23 @@ public struct MyBetterLifeRootView: View {
                 Group {
                     switch viewModel.selectedSection {
                     case .agenda:
-                        timelinePane
-                            .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
-                            .inspector(isPresented: $isMacInspectorPresented) {
-                                inspectorPane
-                                    .inspectorColumnWidth(min: 350, ideal: 400, max: 780)
-                            }
-                            .toolbar {
-                                agendaToolbarContent
-                                ToolbarItem(placement: .automatic) {
-                                    Button {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
-                                            isMacInspectorPresented.toggle()
-                                        }
-                                    } label: {
-                                        Image(systemName: "sidebar.trailing")
-                                    }
-                                    .help("Mostrar/ocultar painel de notas")
-                                }
-                            }
+                        VStack(spacing: 0) {
+                            agendaInlineHeaderBar
+                            timelinePane
+                        }
+                        .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
 
                     case .notes:
-                        NotesWorkspaceView(store: store, viewModel: viewModel)
-                            .frame(minWidth: 680, maxWidth: .infinity, maxHeight: .infinity)
-                            .toolbar {
-                                notesToolbarContent
-                            }
+                        VStack(spacing: 0) {
+                            notesInlineHeaderBar
+                            NotesWorkspaceView(store: store, viewModel: viewModel)
+                        }
+                        .frame(minWidth: 260, maxWidth: .infinity, maxHeight: .infinity)
                     }
+                }
+                .inspector(isPresented: $isMacInspectorPresented) {
+                    unifiedInspectorPane
+                        .inspectorColumnWidth(min: 360, ideal: 460, max: 960)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -326,49 +328,290 @@ public struct MyBetterLifeRootView: View {
             .background(AppTheme.canvasBackground)
         }
         .navigationSplitViewStyle(.balanced)
-        .navigationTitle(L10n.appName)
+        .toolbar(.hidden, for: .windowToolbar)
         .applyAppTheme()
-        .onChange(of: viewModel.selectedItem) { _, newValue in
+        .onChange(of: viewModel.activeEditorTab) { _, newValue in
             if newValue != nil && !isMacInspectorPresented {
                 isMacInspectorPresented = true
             }
         }
     }
 
-    private var inspectorPane: some View {
-        let openTabs = viewModel.resolvedOpenTabs(in: store)
+    private var sidebarToggleButton: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                columnVisibility = (columnVisibility == .detailOnly) ? .all : .detailOnly
+            }
+        } label: {
+            Image(systemName: "sidebar.leading")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(columnVisibility == .detailOnly ? "Mostrar barra lateral" : "Ocultar barra lateral")
+    }
+
+    private var inspectorToggleButton: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                isMacInspectorPresented.toggle()
+            }
+        } label: {
+            Image(systemName: "sidebar.trailing")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(isMacInspectorPresented ? Color.accentColor : .secondary)
+                .frame(width: 26, height: 26)
+                .background(
+                    isMacInspectorPresented ? Color.accentColor.opacity(0.10) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Mostrar/ocultar painel direito")
+    }
+
+    private var agendaInlineHeaderBar: some View {
+        HStack(spacing: 8) {
+            sidebarToggleButton
+
+            Button(L10n.today) {
+                viewModel.goToToday()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
+            HStack(spacing: 2) {
+                Button {
+                    viewModel.stepDate(by: -1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Anterior")
+
+                Button {
+                    viewModel.stepDate(by: 1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Próximo")
+            }
+
+            Picker("Visualização", selection: $viewModel.viewMode) {
+                ForEach(PlannerViewMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .frame(width: 136)
+
+            Spacer(minLength: 8)
+
+            if viewModel.viewMode == .day {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        if viewModel.secondaryDate != nil {
+                            viewModel.closeSecondaryDate()
+                        } else if let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: viewModel.selectedDate) {
+                            viewModel.openSecondaryDate(nextDay)
+                        }
+                    }
+                } label: {
+                    Image(systemName: viewModel.secondaryDate != nil ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(viewModel.secondaryDate != nil ? Color.accentColor : .secondary)
+                        .frame(width: 26, height: 26)
+                        .background(
+                            viewModel.secondaryDate != nil ? Color.accentColor.opacity(0.10) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(viewModel.secondaryDate != nil ? "Fechar visualização de 2 dias" : "Abrir 2 dias lado a lado (ou arraste um dia do calendário)")
+            }
+
+            Menu {
+                Text("Lembrete padrão para novos blocos")
+                Divider()
+                ForEach(ReminderOption.allCases) { option in
+                    Button {
+                        defaultReminderOption = option
+                        ReminderPreferences.defaultOption = option
+                    } label: {
+                        Label(
+                            option.displayName,
+                            systemImage: option == defaultReminderOption ? "checkmark" : "bell"
+                        )
+                    }
+                }
+            } label: {
+                Image(systemName: defaultReminderOption == .none ? "bell.slash" : "bell")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Lembrete padrão: \(defaultReminderOption.displayName)")
+
+            Button {
+                viewModel.isSearchPresented = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("k", modifiers: .command)
+            .help("\(L10n.searchTitle) (⌘K)")
+
+            Button {
+                quickCreateBlockAtCurrentHour()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .bold))
+                    Text(L10n.newBlock)
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("n", modifiers: .command)
+            .help("\(L10n.newBlock) (⌘N)")
+
+            inspectorToggleButton
+        }
+        .padding(.leading, columnVisibility == .detailOnly ? 76 : 12)
+        .padding(.trailing, 12)
+        .frame(height: 40)
+        .background(AppTheme.canvasBackground)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(AppTheme.hairline)
+                .frame(height: 0.75)
+        }
+    }
+
+    private var notesInlineHeaderBar: some View {
+        HStack(spacing: 8) {
+            sidebarToggleButton
+
+            Spacer(minLength: 8)
+
+            Button {
+                viewModel.isSearchPresented = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("k", modifiers: .command)
+            .help("\(L10n.searchTitle) (⌘K)")
+
+            Button {
+                _ = viewModel.createStandaloneNote(in: store)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(L10n.newNote)
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("n", modifiers: .command)
+            .help("\(L10n.newNote) (⌘N)")
+
+            inspectorToggleButton
+        }
+        .padding(.leading, columnVisibility == .detailOnly ? 76 : 12)
+        .padding(.trailing, 12)
+        .frame(height: 40)
+        .background(AppTheme.canvasBackground)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(AppTheme.hairline)
+                .frame(height: 0.75)
+        }
+    }
+
+    private var unifiedInspectorPane: some View {
+        let openTabs = viewModel.resolvedUnifiedEditorTabs(in: store)
+        let activeTab = viewModel.resolveActiveUnifiedEditorTab(in: store)
 
         return VStack(spacing: 0) {
             if !openTabs.isEmpty {
-                inspectorTabBar(tabs: openTabs)
+                unifiedEditorTabBar(tabs: openTabs)
             }
 
-            if let occurrence = selectedOccurrence {
-                BlockInspectorView(
-                    store: store,
-                    occurrence: occurrence,
-                    viewModel: viewModel,
-                    focusManager: focusManager,
-                    showCloseButton: openTabs.isEmpty
-                )
+            if let activeTab {
+                switch activeTab {
+                case .agendaItem(_, let occurrence):
+                    BlockInspectorView(
+                        store: store,
+                        occurrence: occurrence,
+                        viewModel: viewModel,
+                        focusManager: focusManager,
+                        showCloseButton: openTabs.isEmpty
+                    )
+                case .note(let item):
+                    UnifiedNoteEditorView(
+                        store: store,
+                        item: item,
+                        viewModel: viewModel,
+                        onExport: { triggerNoteExport(for: item) }
+                    )
+                }
             } else {
                 VStack(spacing: 14) {
-                    Image(systemName: "calendar.badge.plus")
+                    Image(systemName: viewModel.selectedSection == .notes ? "doc.richtext" : "calendar.badge.plus")
                         .font(.system(size: 38, weight: .light))
                         .foregroundStyle(.tertiary)
-                    Text(L10n.selectBlockHintTitle)
+                    Text(viewModel.selectedSection == .notes ? L10n.notesSelectPromptTitle : L10n.selectBlockHintTitle)
                         .font(.headline)
                         .foregroundStyle(.primary)
-                    Text(L10n.selectBlockHintSubtitle)
+                    Text(viewModel.selectedSection == .notes ? L10n.notesSelectPromptSubtitle : L10n.selectBlockHintSubtitle)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 260)
 
                     Button {
-                        quickCreateBlockAtCurrentHour()
+                        if viewModel.selectedSection == .notes {
+                            _ = viewModel.createStandaloneNote(in: store)
+                        } else {
+                            quickCreateBlockAtCurrentHour()
+                        }
                     } label: {
-                        Label(L10n.newBlock, systemImage: "plus")
+                        Label(viewModel.selectedSection == .notes ? L10n.newNote : L10n.newBlock, systemImage: "plus")
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.regular)
@@ -383,30 +626,43 @@ public struct MyBetterLifeRootView: View {
         .background(AppTheme.canvasBackground)
     }
 
-    private func inspectorTabBar(tabs: [(ref: SelectedItemRef, occurrence: DayOccurrence)]) -> some View {
+    private func unifiedEditorTabBar(tabs: [ResolvedUnifiedEditorTab]) -> some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
-                        ForEach(tabs, id: \.ref) { entry in
-                            let isActive = viewModel.selectedItem == entry.ref
-                            let isTearingThis = tearingOffTabRef == entry.ref
-                            let accent = Color(hex: entry.occurrence.category?.colorHex ?? AppTheme.defaultAccentHex)
+                        ForEach(tabs) { entry in
+                            let isActive = viewModel.activeEditorTab == entry.tabRef
+                            let isTearingThis = tearingOffTabRef == entry.tabRef
+                            let accent = Color(hex: entry.accentColorHex)
 
                             HStack(spacing: 6) {
-                                Circle()
-                                    .fill(accent)
-                                    .frame(width: 7, height: 7)
+                                switch entry {
+                                case .agendaItem(_, let occ):
+                                    if occ.isGlobalLinked {
+                                        Image(systemName: "globe")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(accent)
+                                    } else {
+                                        Circle()
+                                            .fill(accent)
+                                            .frame(width: 7, height: 7)
+                                    }
+                                case .note(let item):
+                                    Image(systemName: item.isGlobal ? "globe" : "doc.text")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(accent)
+                                }
 
-                                Text(entry.occurrence.title.isEmpty ? L10n.untitledBlock : entry.occurrence.title)
+                                Text(entry.title)
                                     .font(.caption.weight(isActive ? .semibold : .medium))
                                     .foregroundStyle(isActive ? .primary : .secondary)
                                     .lineLimit(1)
-                                    .frame(maxWidth: 128, alignment: .leading)
+                                    .frame(maxWidth: 140, alignment: .leading)
 
                                 Button {
                                     withAnimation(.easeInOut(duration: 0.14)) {
-                                        viewModel.closeTab(entry.ref)
+                                        viewModel.closeEditorTab(entry.tabRef)
                                     }
                                 } label: {
                                     Image(systemName: "xmark")
@@ -442,58 +698,59 @@ public struct MyBetterLifeRootView: View {
                             .opacity(isTearingThis && isTearOffThresholdReached ? 0.72 : 1.0)
                             .contentShape(Rectangle())
                             .onTapGesture {
-                                viewModel.openTab(entry.ref)
+                                viewModel.openEditorTab(entry.tabRef)
                             }
                             .gesture(
                                 DragGesture(minimumDistance: 10, coordinateSpace: .global)
                                     .onChanged { value in
-                                        tearingOffTabRef = entry.ref
+                                        guard entry.detachedTarget != nil else { return }
+                                        tearingOffTabRef = entry.tabRef
                                         let pointer = NSEvent.mouseLocation
-                                        let outsideMainWindow = NSApp.keyWindow.map { !$0.frame.contains(pointer) } ?? false
+                                        let outsideMainWindow = NSApp?.keyWindow.map { !$0.frame.contains(pointer) } ?? false
                                         let pulledFar = hypot(value.translation.width, value.translation.height) > 58
                                         isTearOffThresholdReached = outsideMainWindow || pulledFar
                                     }
                                     .onEnded { value in
                                         let pointer = NSEvent.mouseLocation
-                                        let outsideMainWindow = NSApp.keyWindow.map { !$0.frame.contains(pointer) } ?? false
+                                        let outsideMainWindow = NSApp?.keyWindow.map { !$0.frame.contains(pointer) } ?? false
                                         let pulledFar = hypot(value.translation.width, value.translation.height) > 58
                                         let shouldDetach = outsideMainWindow || pulledFar
                                         tearingOffTabRef = nil
                                         isTearOffThresholdReached = false
 
-                                        if shouldDetach, let target = DetachedEditorTarget(from: entry.ref) {
+                                        if shouldDetach, let target = entry.detachedTarget {
                                             windowCoordinator.registerDropPoint(pointer, for: target)
                                             openWindow(id: DetachedEditorTarget.windowID, value: target)
-                                            viewModel.closeTab(entry.ref)
+                                            viewModel.closeEditorTab(entry.tabRef)
                                         }
                                     }
                             )
                             .contextMenu {
-                                Button {
-                                    if let target = DetachedEditorTarget(from: entry.ref) {
+                                if let target = entry.detachedTarget {
+                                    Button {
                                         openWindow(id: DetachedEditorTarget.windowID, value: target)
-                                        viewModel.closeTab(entry.ref)
+                                        viewModel.closeEditorTab(entry.tabRef)
+                                    } label: {
+                                        Label("Destacar em nova janela (⌘⇧O)", systemImage: "arrow.up.forward.app")
                                     }
-                                } label: {
-                                    Label("Destacar em nova janela (⌘⇧O)", systemImage: "arrow.up.forward.app")
                                 }
 
                                 Button {
-                                    viewModel.closeTab(entry.ref)
+                                    viewModel.closeEditorTab(entry.tabRef)
                                 } label: {
                                     Label("Fechar aba (⌘W)", systemImage: "xmark")
                                 }
                             }
-                            .id(entry.ref)
+                            .id(entry.tabRef)
                         }
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
                 }
-                .onChange(of: viewModel.selectedItem) { _, newRef in
-                    if let newRef {
+                .onChange(of: viewModel.activeEditorTab) { _, newTab in
+                    if let newTab {
                         withAnimation(.easeInOut(duration: 0.18)) {
-                            proxy.scrollTo(newRef, anchor: .center)
+                            proxy.scrollTo(newTab, anchor: .center)
                         }
                     }
                 }
@@ -519,6 +776,12 @@ public struct MyBetterLifeRootView: View {
                 .fill(AppTheme.hairline)
                 .frame(height: 0.75)
         }
+    }
+
+    private func triggerNoteExport(for item: UnifiedNoteItem) {
+        exportDocument = MarkdownFileDocument(title: item.title, markdown: item.noteMarkdown)
+        exportFilename = MarkdownFileDocument.sanitizedFilename(from: item.title)
+        isExportPresented = true
     }
     #endif
 
@@ -666,9 +929,6 @@ public struct MyBetterLifeRootView: View {
                     .background(AppTheme.secondarySurface.opacity(0.85), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                #if os(macOS)
-                .keyboardShortcut("k", modifiers: .command)
-                #endif
 
                 SidebarCalendarRoutineCard(
                     store: store,
@@ -722,7 +982,13 @@ public struct MyBetterLifeRootView: View {
                 .animation(.easeInOut(duration: 0.2), value: updateChecker.pendingUpdateForBadge?.versionString)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            #if os(macOS)
+            .padding(.horizontal, 12)
+            .padding(.top, 34)
+            .padding(.bottom, 12)
+            #else
             .padding(12)
+            #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppTheme.sidebarBackground)
@@ -1231,6 +1497,7 @@ public struct MyBetterLifeRootView: View {
         .allowsHitTesting(false)
     }
 
+    #if os(iOS)
     @ToolbarContentBuilder
     private var agendaToolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .automatic) {
@@ -1259,23 +1526,6 @@ public struct MyBetterLifeRootView: View {
             }
             .pickerStyle(.segmented)
             .frame(width: 140)
-
-            #if os(macOS)
-            if viewModel.viewMode == .day {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        if viewModel.secondaryDate != nil {
-                            viewModel.closeSecondaryDate()
-                        } else if let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: viewModel.selectedDate) {
-                            viewModel.openSecondaryDate(nextDay)
-                        }
-                    }
-                } label: {
-                    Image(systemName: viewModel.secondaryDate != nil ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
-                }
-                .help(viewModel.secondaryDate != nil ? "Fechar visualização de 2 dias" : "Abrir 2 dias lado a lado (ou arraste um dia do calendário)")
-            }
-            #endif
 
             Menu {
                 Text("Lembrete padrão para novos blocos")
@@ -1311,47 +1561,19 @@ public struct MyBetterLifeRootView: View {
             .keyboardShortcut("n", modifiers: .command)
         }
     }
-
-    @ToolbarContentBuilder
-    private var notesToolbarContent: some ToolbarContent {
-        ToolbarItemGroup(placement: .automatic) {
-            Button {
-                viewModel.isSearchPresented = true
-            } label: {
-                Image(systemName: "magnifyingglass")
-            }
-            .help(L10n.searchTitle)
-
-            Button {
-                _ = viewModel.createStandaloneNote(in: store)
-            } label: {
-                Label(L10n.newNote, systemImage: "square.and.pencil")
-            }
-            .keyboardShortcut("n", modifiers: .command)
-        }
-    }
+    #endif
 
     // MARK: - Helpers
 
     #if os(macOS)
     private func popOutCurrentlySelectedItem() -> Bool {
-        switch viewModel.selectedSection {
-        case .agenda:
-            guard let ref = viewModel.selectedItem,
-                  let target = DetachedEditorTarget(from: ref) else {
-                return false
-            }
-            openWindow(id: DetachedEditorTarget.windowID, value: target)
-            viewModel.closeTab(ref)
-            return true
-        case .notes:
-            guard let noteID = viewModel.selectedNoteItemID, noteID.hasPrefix("note-"),
-                  let uuid = UUID(uuidString: String(noteID.dropFirst(5))) else {
-                return false
-            }
-            openWindow(id: DetachedEditorTarget.windowID, value: DetachedEditorTarget.standaloneNote(uuid))
-            return true
+        guard let activeTab = viewModel.resolveActiveUnifiedEditorTab(in: store),
+              let target = activeTab.detachedTarget else {
+            return false
         }
+        openWindow(id: DetachedEditorTarget.windowID, value: target)
+        viewModel.closeEditorTab(activeTab.tabRef)
+        return true
     }
     #endif
 
@@ -1380,6 +1602,9 @@ public struct MyBetterLifeRootView: View {
         case .standaloneNote(let noteID):
             if let note = store.note(for: noteID) {
                 viewModel.openGlobalNoteInNotes(note)
+                #if os(macOS)
+                isMacInspectorPresented = true
+                #endif
             }
         }
     }
@@ -1463,7 +1688,7 @@ public struct MyBetterLifeRootView: View {
                     viewModel.notesOriginFilter = .all
                 }
                 viewModel.notesFilterByDay = false
-                viewModel.selectedNoteItemID = "note-\(note.id.uuidString)"
+                viewModel.openNoteTab("note-\(note.id.uuidString)")
             } else {
                 viewModel.selectedSection = .agenda
                 viewModel.selectDate(result.targetDate)

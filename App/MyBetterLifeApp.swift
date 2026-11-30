@@ -29,6 +29,7 @@ struct MyBetterLifeApp: App {
                 #endif
         }
         #if os(macOS)
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1320, height: 840)
         #endif
 
