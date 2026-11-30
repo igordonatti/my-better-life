@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import MyBetterLifeCore
 
 /// Local profile, version/update status and "about" info. No login, no cloud, no paywall.
@@ -9,6 +10,8 @@ struct ProfileAndSettingsSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var isUpdateSheetPresented = false
+    @State private var isAvatarImporterPresented = false
+    @State private var isAvatarHovered = false
 
     private static let repositoryURL = URL(string: "https://github.com/igordonatti/my-better-life")!
 
@@ -40,25 +43,102 @@ struct ProfileAndSettingsSheet: View {
                 UpdateAvailableSheet(release: release, updateChecker: updateChecker)
             }
         }
+        .fileImporter(
+            isPresented: $isAvatarImporterPresented,
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: false
+        ) { result in
+            handleAvatarImport(result)
+        }
     }
 
     // MARK: - Sections
 
     private var profileSection: some View {
-        Section {
-            HStack(spacing: 14) {
-                ProfileAvatarView(initials: userProfile.initials, size: 52)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.profileNameLabel)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    TextField(L10n.profileNamePlaceholder, text: $userProfile.displayName)
-                        .textFieldStyle(.roundedBorder)
-                        #if os(iOS)
-                        .textContentType(.name)
-                        .textInputAutocapitalization(.words)
-                        #endif
-                        .accessibilityLabel(L10n.profileNameLabel)
+        let hasPhoto = userProfile.avatarImageData != nil
+        let photoButtonTitle = hasPhoto ? L10n.changeProfilePhoto : L10n.chooseProfilePhoto
+
+        return Section {
+            HStack(alignment: .center, spacing: 14) {
+                Button {
+                    isAvatarImporterPresented = true
+                } label: {
+                    ZStack(alignment: .bottomTrailing) {
+                        ProfileAvatarView(
+                            initials: userProfile.initials,
+                            imageData: userProfile.avatarImageData,
+                            size: 56
+                        )
+                        .overlay {
+                            if isAvatarHovered {
+                                Circle()
+                                    .fill(Color.black.opacity(0.32))
+                                    .overlay {
+                                        Image(systemName: "camera.fill")
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                    }
+                                    .transition(.opacity)
+                            }
+                        }
+
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 20, height: 20)
+                            .background(Color.accentColor, in: Circle())
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(AppTheme.canvasBackground, lineWidth: 1.5)
+                            )
+                            .offset(x: 2, y: 2)
+                    }
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    withAnimation(.easeInOut(duration: 0.14)) {
+                        isAvatarHovered = hovering
+                    }
+                }
+                .help(photoButtonTitle)
+                .accessibilityLabel(photoButtonTitle)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(L10n.profileNameLabel)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField(L10n.profileNamePlaceholder, text: $userProfile.displayName)
+                            .textFieldStyle(.roundedBorder)
+                            #if os(iOS)
+                            .textContentType(.name)
+                            .textInputAutocapitalization(.words)
+                            #endif
+                            .accessibilityLabel(L10n.profileNameLabel)
+                    }
+
+                    HStack(spacing: 8) {
+                        Button {
+                            isAvatarImporterPresented = true
+                        } label: {
+                            Label(photoButtonTitle, systemImage: "photo")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        if hasPhoto {
+                            Button(role: .destructive) {
+                                withAnimation(.easeInOut(duration: 0.15)) {
+                                    userProfile.removeAvatar()
+                                }
+                            } label: {
+                                Text(L10n.removeProfilePhoto)
+                            }
+                            .buttonStyle(.borderless)
+                            .controlSize(.small)
+                        }
+                    }
                 }
             }
             .padding(.vertical, 4)
@@ -191,32 +271,64 @@ struct ProfileAndSettingsSheet: View {
         }
     }
 
+    private func handleAvatarImport(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result, let url = urls.first else { return }
+        let didStartAccessing = url.startAccessingSecurityScopedResource()
+        defer {
+            if didStartAccessing {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        guard let rawData = try? Data(contentsOf: url),
+              let preparedData = LocalUserProfile.prepareAvatarImageData(from: rawData) else {
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.15)) {
+            userProfile.setAvatarImageData(preparedData)
+        }
+    }
+
     private var statusColor: Color {
         if case .failed = updateChecker.state { return .orange }
         return .secondary
     }
 }
 
-/// Circular initials avatar used by the sidebar card and settings.
+/// Circular avatar (photo when available, initials gradient fallback) used by the sidebar card and settings.
 struct ProfileAvatarView: View {
     let initials: String
+    var imageData: Data? = nil
     var size: CGFloat = 30
 
     var body: some View {
-        Text(initials)
-            .font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(
-                Circle().fill(
-                    LinearGradient(
-                        colors: [Color.accentColor, Color.accentColor.opacity(0.7)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
+        Group {
+            if let imageData, let image = PlatformHelpers.swiftUIImage(from: imageData) {
+                image
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .strokeBorder(AppTheme.hairline.opacity(0.9), lineWidth: 1)
                     )
-                )
-            )
-            .accessibilityHidden(true)
+            } else {
+                Text(initials)
+                    .font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(
+                        Circle().fill(
+                            LinearGradient(
+                                colors: [Color.accentColor, Color.accentColor.opacity(0.7)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    )
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 

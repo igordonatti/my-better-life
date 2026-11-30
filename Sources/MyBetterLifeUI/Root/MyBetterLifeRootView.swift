@@ -778,7 +778,7 @@ public struct MyBetterLifeRootView: View {
             isProfileSettingsPresented = true
         } label: {
             HStack(spacing: 9) {
-                ProfileAvatarView(initials: userProfile.initials, size: 28)
+                ProfileAvatarView(initials: userProfile.initials, imageData: userProfile.avatarImageData, size: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(userProfile.resolvedDisplayName)
                         .font(.caption.weight(.semibold))
