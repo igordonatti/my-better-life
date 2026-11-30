@@ -37,16 +37,33 @@ public struct DayTimelineView: View {
     public let onLinkToGlobal: ((DayOccurrence, StandaloneNote) -> Void)?
     public let onUnlinkGlobal: ((DayOccurrence) -> Void)?
     public let onDeleteOccurrence: ((DayOccurrence) -> Void)?
+    /// Converts an occurrence between all-day and timed (drag between the "Dia inteiro" strip and the grid).
+    /// Dragging across the two areas is disabled when nil.
+    public let onConvertAllDay: ((DayOccurrence, _ newStart: Date, _ newEnd: Date, _ isAllDay: Bool) -> Void)?
 
     @State private var dragCreateStartMinute: Int? = nil
     @State private var dragCreateCurrentMinute: Int? = nil
     @State private var activeBlockGesture: ActiveBlockGesture? = nil
     @State private var hasScrolledInitially: Bool = false
+    @State private var pillDrag: PillDrag? = nil
+    /// Frames in `rootSpaceName`, kept in a reference box so scrolling doesn't re-render the view.
+    @State private var dragGeometry = DayDragGeometry()
 
     private let hourHeight = AppTheme.hourHeight
 
     private var gridSpaceName: String {
         "dayTimelineGrid-\(Int(Calendar.current.startOfDay(for: date).timeIntervalSince1970))"
+    }
+
+    /// Single coordinate space spanning the whole Day view (header + all-day strip + scroll viewport),
+    /// used to route drags between the all-day strip and the timed grid.
+    private var rootSpaceName: String {
+        "dayTimelineRoot-\(Int(Calendar.current.startOfDay(for: date).timeIntervalSince1970))"
+    }
+
+    private struct PillDrag {
+        let occurrence: DayOccurrence
+        var target: AllDayDragTarget
     }
 
     private struct ActiveBlockGesture {
@@ -62,6 +79,7 @@ public struct DayTimelineView: View {
         let originalEndMinute: Int
         var currentStartMinute: Int
         var currentEndMinute: Int
+        var isOverAllDayStrip: Bool = false
     }
 
     public init(
@@ -89,7 +107,8 @@ public struct DayTimelineView: View {
         onPromoteToGlobal: ((DayOccurrence) -> Void)? = nil,
         onLinkToGlobal: ((DayOccurrence, StandaloneNote) -> Void)? = nil,
         onUnlinkGlobal: ((DayOccurrence) -> Void)? = nil,
-        onDeleteOccurrence: ((DayOccurrence) -> Void)? = nil
+        onDeleteOccurrence: ((DayOccurrence) -> Void)? = nil,
+        onConvertAllDay: ((DayOccurrence, _ newStart: Date, _ newEnd: Date, _ isAllDay: Bool) -> Void)? = nil
     ) {
         self.date = date
         self.occurrences = occurrences
@@ -116,6 +135,7 @@ public struct DayTimelineView: View {
         self.onLinkToGlobal = onLinkToGlobal
         self.onUnlinkGlobal = onUnlinkGlobal
         self.onDeleteOccurrence = onDeleteOccurrence
+        self.onConvertAllDay = onConvertAllDay
     }
 
     private var allDayOccurrences: [DayOccurrence] {
@@ -146,8 +166,22 @@ public struct DayTimelineView: View {
                 onPromoteToGlobal: onPromoteToGlobal,
                 onLinkToGlobal: onLinkToGlobal,
                 onUnlinkGlobal: onUnlinkGlobal,
-                onDelete: onDeleteOccurrence
+                onDelete: onDeleteOccurrence,
+                dragCoordinateSpaceName: onConvertAllDay == nil ? nil : rootSpaceName,
+                draggingOccurrenceID: pillDrag?.occurrence.id,
+                isDropTargeted: activeBlockGesture?.isOverAllDayStrip == true,
+                onPillDragChanged: { occ, location in
+                    handlePillDragChanged(occ, location: location)
+                },
+                onPillDragEnded: { occ, location in
+                    handlePillDragEnded(occ, location: location)
+                }
             )
+            .onGeometryChange(for: CGRect.self) { [rootSpace = rootSpaceName] proxy in
+                proxy.frame(in: .named(rootSpace))
+            } action: { frame in
+                dragGeometry.stripFrame = frame
+            }
 
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
@@ -171,6 +205,11 @@ public struct DayTimelineView: View {
                     .padding(.vertical, 8)
                 }
                 .background(AppTheme.canvasBackground)
+                .onGeometryChange(for: CGRect.self) { [rootSpace = rootSpaceName] proxy in
+                    proxy.frame(in: .named(rootSpace))
+                } action: { frame in
+                    dragGeometry.viewportFrame = frame
+                }
                 .onAppear {
                     guard !hasScrolledInitially else { return }
                     hasScrolledInitially = true
@@ -187,7 +226,78 @@ public struct DayTimelineView: View {
                 }
             }
         }
+        .coordinateSpace(name: rootSpaceName)
         .background(AppTheme.canvasBackground)
+    }
+
+    // MARK: - All-day <-> Timed Drag
+
+    private func dragTarget(cursorY: CGFloat, durationMinutes: Int) -> AllDayDragTarget {
+        let geo = dragGeometry
+        return AllDayDragMath.target(
+            cursorY: Double(cursorY),
+            stripMaxY: Double(geo.stripFrame.maxY),
+            viewportMinY: Double(geo.viewportFrame.minY),
+            viewportMaxY: Double(geo.viewportFrame.maxY),
+            gridOriginY: Double(geo.gridFrame.minY),
+            hourHeight: Double(hourHeight),
+            durationMinutes: durationMinutes
+        )
+    }
+
+    /// Pill drops only target this day: leaving the column sideways (e.g. into the split day) cancels.
+    private func pillDragTarget(at location: CGPoint) -> AllDayDragTarget {
+        let viewport = dragGeometry.viewportFrame
+        guard location.x >= viewport.minX, location.x <= viewport.maxX else { return .none }
+        return dragTarget(cursorY: location.y, durationMinutes: AllDayDragMath.defaultTimedDurationMinutes)
+    }
+
+    private func handlePillDragChanged(_ occurrence: DayOccurrence, location: CGPoint) {
+        let target = pillDragTarget(at: location)
+        if pillDrag?.occurrence.id != occurrence.id || pillDrag?.target != target {
+            pillDrag = PillDrag(occurrence: occurrence, target: target)
+        }
+    }
+
+    private func handlePillDragEnded(_ occurrence: DayOccurrence, location: CGPoint) {
+        let target = pillDragTarget(at: location)
+        pillDrag = nil
+        guard case .timedSlot(let startMinute) = target, let onConvertAllDay else { return }
+        let interval = AllDayDragMath.timedInterval(on: date, startMinute: startMinute)
+        onConvertAllDay(occurrence, interval.start, interval.end, false)
+    }
+
+    /// Preview of where a dragged all-day pill will land in the grid (1h at the snapped slot).
+    private func allDayDropGhost(occurrence: DayOccurrence, startMinute: Int, width: CGFloat) -> some View {
+        let duration = AllDayDragMath.defaultTimedDurationMinutes
+        let endMinute = min(TimelineMath.minutesPerDay, startMinute + duration)
+        let accent = Color(hex: occurrence.category?.colorHex ?? AppTheme.defaultAccentHex)
+        let topY = CGFloat(TimelineMath.yPosition(forMinute: startMinute, hourHeight: Double(hourHeight)))
+        let blockHeight = max(24, CGFloat(TimelineMath.yPosition(forMinute: endMinute - startMinute, hourHeight: Double(hourHeight))) - 2)
+
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(occurrence.title.isEmpty ? L10n.untitledBlock : occurrence.title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            Text("\(TimelineMath.formatMinute(startMinute)) – \(TimelineMath.formatMinute(endMinute)) · \(TimelineMath.formatDuration(minutes: endMinute - startMinute))")
+                .font(.caption2.weight(.medium).monospacedDigit())
+                .foregroundStyle(accent)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(width: max(40, width - 8), height: blockHeight, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: AppTheme.blockCornerRadius, style: .continuous)
+                .fill(accent.opacity(0.18))
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: AppTheme.blockCornerRadius, style: .continuous)
+                .strokeBorder(accent, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+        }
+        .offset(x: 4, y: topY + 1)
+        .allowsHitTesting(false)
+        .zIndex(20)
     }
 
     // MARK: - Day Header
@@ -326,6 +436,11 @@ public struct DayTimelineView: View {
                     }
                 }
 
+                // Drop preview for an all-day pill being dragged into the grid
+                if let pillDrag, case .timedSlot(let startMinute) = pillDrag.target {
+                    allDayDropGhost(occurrence: pillDrag.occurrence, startMinute: startMinute, width: gridWidth)
+                }
+
                 // Live current-time red indicator on Today
                 if Calendar.current.isDateInToday(date) {
                     CurrentTimeIndicator(hourHeight: hourHeight)
@@ -333,6 +448,11 @@ public struct DayTimelineView: View {
                 }
             }
             .coordinateSpace(name: gridSpaceName)
+            .onGeometryChange(for: CGRect.self) { [rootSpace = rootSpaceName] proxy in
+                proxy.frame(in: .named(rootSpace))
+            } action: { frame in
+                dragGeometry.gridFrame = frame
+            }
             .padding(.trailing, 12)
         }
         .frame(height: hourHeight * 24)
@@ -442,8 +562,12 @@ public struct DayTimelineView: View {
         gridWidth: CGFloat
     ) -> some View {
         let isDraggingThis = activeBlockGesture?.occurrenceID == occurrence.id
-        let displayStart = isDraggingThis ? activeBlockGesture!.currentStartMinute : placement.startMinute
-        let displayEnd = isDraggingThis ? activeBlockGesture!.currentEndMinute : placement.endMinute
+        // While hovering the "Dia inteiro" strip, keep the block at its original slot (dimmed);
+        // the strip highlight is the drop feedback.
+        let isOverAllDayStrip = isDraggingThis && activeBlockGesture!.isOverAllDayStrip
+        let showsLiveRange = isDraggingThis && !isOverAllDayStrip
+        let displayStart = showsLiveRange ? activeBlockGesture!.currentStartMinute : placement.startMinute
+        let displayEnd = showsLiveRange ? activeBlockGesture!.currentEndMinute : placement.endMinute
 
         let columnGap: CGFloat = 4
         let totalGap = columnGap * CGFloat(placement.totalColumns + 1)
@@ -457,7 +581,7 @@ public struct DayTimelineView: View {
         )
 
         let handleHeight: CGFloat = blockHeight < 36 ? 5 : 7
-        let liveRangeText = isDraggingThis
+        let liveRangeText = showsLiveRange
             ? "\(TimelineMath.formatMinute(displayStart)) – \(TimelineMath.formatMinute(displayEnd))"
             : nil
 
@@ -504,6 +628,7 @@ public struct DayTimelineView: View {
                     .allowsHitTesting(false)
             }
         }
+        .opacity(isOverAllDayStrip ? 0.35 : 1)
         .frame(width: colWidth, height: blockHeight)
         .offset(x: xOffset, y: topY + 1)
         .zIndex(isDraggingThis ? 10 : (isThisSelected ? 5 : 1))
@@ -555,6 +680,13 @@ public struct DayTimelineView: View {
                 let newStart = max(0, min(TimelineMath.minutesPerDay - duration, origStart + deltaMinutes))
                 let newEnd = newStart + duration
 
+                // Cursor in the whole-day-view space: grid origin + location inside the grid.
+                let isOverAllDayStrip = onConvertAllDay != nil
+                    && dragTarget(
+                        cursorY: dragGeometry.gridFrame.minY + value.location.y,
+                        durationMinutes: duration
+                    ) == .allDayStrip
+
                 activeBlockGesture = ActiveBlockGesture(
                     occurrenceID: occurrence.id,
                     kind: .move,
@@ -562,12 +694,18 @@ public struct DayTimelineView: View {
                     originalStartMinute: origStart,
                     originalEndMinute: origEnd,
                     currentStartMinute: newStart,
-                    currentEndMinute: newEnd
+                    currentEndMinute: newEnd,
+                    isOverAllDayStrip: isOverAllDayStrip
                 )
             }
             .onEnded { _ in
                 guard let gesture = activeBlockGesture, gesture.occurrenceID == occurrence.id else { return }
                 activeBlockGesture = nil
+                if gesture.isOverAllDayStrip, let onConvertAllDay {
+                    let interval = AllDayDragMath.allDayInterval(on: date)
+                    onConvertAllDay(occurrence, interval.start, interval.end, true)
+                    return
+                }
                 guard gesture.currentStartMinute != gesture.originalStartMinute else { return }
                 let newStart = TimelineMath.date(on: date, minuteOfDay: gesture.currentStartMinute)
                 let newEnd = TimelineMath.date(on: date, minuteOfDay: gesture.currentEndMinute)
@@ -663,4 +801,13 @@ public struct DayTimelineView: View {
         }
         return false
     }
+}
+
+/// Mutable frame storage for the Day view's drag routing. A reference type on purpose:
+/// writes during scrolling must not trigger SwiftUI re-renders.
+@MainActor
+private final class DayDragGeometry {
+    var stripFrame: CGRect = .zero
+    var viewportFrame: CGRect = .zero
+    var gridFrame: CGRect = .zero
 }

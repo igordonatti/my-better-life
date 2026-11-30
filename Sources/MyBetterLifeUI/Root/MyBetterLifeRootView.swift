@@ -1440,6 +1440,15 @@ public struct MyBetterLifeRootView: View {
             },
             onDeleteOccurrence: { occ in
                 viewModel.requestDelete(occurrence: occ, in: store)
+            },
+            onConvertAllDay: { occ, newStart, newEnd, isAllDay in
+                viewModel.requestReschedule(
+                    occurrence: occ,
+                    newStart: newStart,
+                    newEnd: newEnd,
+                    isAllDay: isAllDay,
+                    in: store
+                )
             }
         )
     }

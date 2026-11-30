@@ -23,6 +23,15 @@ public struct AllDayStripView: View {
     public let onLinkToGlobal: ((DayOccurrence, StandaloneNote) -> Void)?
     public let onUnlinkGlobal: ((DayOccurrence) -> Void)?
     public let onDelete: ((DayOccurrence) -> Void)?
+    /// Named coordinate space (an ancestor) in which pill drag locations are reported.
+    public let dragCoordinateSpaceName: String?
+    /// Occurrence whose pill is currently being dragged out (rendered dimmed).
+    public let draggingOccurrenceID: String?
+    /// Highlights the strip as a drop target (a timed block is hovering over it).
+    public let isDropTargeted: Bool
+    /// Pill drag callbacks (location in `dragCoordinateSpaceName`). Dragging is disabled when nil.
+    public let onPillDragChanged: ((DayOccurrence, CGPoint) -> Void)?
+    public let onPillDragEnded: ((DayOccurrence, CGPoint) -> Void)?
 
     public init(
         occurrences: [DayOccurrence],
@@ -41,7 +50,12 @@ public struct AllDayStripView: View {
         onPromoteToGlobal: ((DayOccurrence) -> Void)? = nil,
         onLinkToGlobal: ((DayOccurrence, StandaloneNote) -> Void)? = nil,
         onUnlinkGlobal: ((DayOccurrence) -> Void)? = nil,
-        onDelete: ((DayOccurrence) -> Void)? = nil
+        onDelete: ((DayOccurrence) -> Void)? = nil,
+        dragCoordinateSpaceName: String? = nil,
+        draggingOccurrenceID: String? = nil,
+        isDropTargeted: Bool = false,
+        onPillDragChanged: ((DayOccurrence, CGPoint) -> Void)? = nil,
+        onPillDragEnded: ((DayOccurrence, CGPoint) -> Void)? = nil
     ) {
         self.occurrences = occurrences
         self.selectedItem = selectedItem
@@ -60,6 +74,11 @@ public struct AllDayStripView: View {
         self.onLinkToGlobal = onLinkToGlobal
         self.onUnlinkGlobal = onUnlinkGlobal
         self.onDelete = onDelete
+        self.dragCoordinateSpaceName = dragCoordinateSpaceName
+        self.draggingOccurrenceID = draggingOccurrenceID
+        self.isDropTargeted = isDropTargeted
+        self.onPillDragChanged = onPillDragChanged
+        self.onPillDragEnded = onPillDragEnded
     }
 
     public var body: some View {
@@ -114,11 +133,43 @@ public struct AllDayStripView: View {
         .padding(.trailing, 12)
         .padding(.vertical, 8)
         .background(AppTheme.secondarySurface.opacity(0.45))
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.10))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                    }
+                    .overlay(alignment: .trailing) {
+                        Label("Soltar como dia inteiro", systemImage: "sun.max")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.accentColor, in: Capsule())
+                            .padding(.trailing, 10)
+                    }
+                    .padding(3)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(AppTheme.hairline)
                 .frame(height: 0.75)
         }
+        .animation(.easeOut(duration: 0.12), value: isDropTargeted)
+    }
+
+    private func pillDragGesture(for occ: DayOccurrence) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(dragCoordinateSpaceName ?? ""))
+            .onChanged { value in
+                onPillDragChanged?(occ, value.location)
+            }
+            .onEnded { value in
+                onPillDragEnded?(occ, value.location)
+            }
     }
 
     private func allDayPill(for occ: DayOccurrence) -> some View {
@@ -184,6 +235,7 @@ public struct AllDayStripView: View {
                     .strokeBorder(accent, lineWidth: 1.5)
             }
         }
+        .opacity(draggingOccurrenceID == occ.id ? 0.45 : 1)
         .contentShape(Rectangle())
         .onTapGesture {
             #if os(macOS)
@@ -194,6 +246,10 @@ public struct AllDayStripView: View {
             #endif
             onSelect(occ, additive)
         }
+        .gesture(
+            pillDragGesture(for: occ),
+            including: (dragCoordinateSpaceName != nil && onPillDragChanged != nil) ? .all : .none
+        )
         .contextMenu {
             BlockContextMenuContent(
                 occurrence: occ,
