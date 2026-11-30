@@ -139,9 +139,15 @@ private struct MacUnifiedTitlebarConfigurator: NSViewRepresentable {
         if !window.styleMask.contains(.fullSizeContentView) {
             window.styleMask.insert(.fullSizeContentView)
         }
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.titlebarSeparatorStyle = .none
+        if !window.titlebarAppearsTransparent {
+            window.titlebarAppearsTransparent = true
+        }
+        if window.titleVisibility != .hidden {
+            window.titleVisibility = .hidden
+        }
+        if window.titlebarSeparatorStyle != .none {
+            window.titlebarSeparatorStyle = .none
+        }
         if window.toolbar == nil {
             let toolbar = NSToolbar(identifier: toolbarIdentifier)
             toolbar.showsBaselineSeparator = false
@@ -156,7 +162,9 @@ private struct MacUnifiedTitlebarConfigurator: NSViewRepresentable {
             toolbar.isVisible = !isFullScreen
         }
         for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            window.standardWindowButton(kind)?.isHidden = false
+            if let button = window.standardWindowButton(kind), button.isHidden {
+                button.isHidden = false
+            }
         }
     }
 

@@ -25,7 +25,6 @@ public struct MyBetterLifeRootView: View {
     @State private var isPhoneSidebarPresented: Bool = false
     @State private var isMacInspectorPresented: Bool = true
     @State private var isMacWindowFullScreen: Bool = false
-    @State private var editorTabBarWidth: CGFloat = 0
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isDropPrimaryTargeted: Bool = false
     @State private var isDropSecondaryTargeted: Bool = false
@@ -778,13 +777,11 @@ public struct MyBetterLifeRootView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    // Fill the bar so its empty trailing area double-clicks like a title bar
-                    // (tabs keep their ideal width).
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(minWidth: editorTabBarWidth, alignment: .leading)
-                    .macTitlebarDoubleClickRegion()
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { editorTabBarWidth = $0 }
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    MacTitlebarDoubleClickAction.current().perform(on: NSApp.currentEvent?.window ?? NSApp.keyWindow)
+                }
                 .onChange(of: viewModel.activeEditorTab) { _, newTab in
                     if let newTab {
                         withAnimation(.easeInOut(duration: 0.18)) {
