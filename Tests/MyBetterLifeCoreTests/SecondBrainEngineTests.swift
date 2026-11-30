@@ -106,14 +106,45 @@ struct SecondBrainEngineTests {
         let path = SecondBrainEngine.ancestorPath(for: networking, in: store.notes)
         #expect(path.map(\.title) == ["Estudos de SRE", "Kubernetes"])
 
-        // Anti-cycle guard rejects moving root into itself or into its grandchild
+        // Anti-cycle guard rejects moving root into itself or into its grandchild,
+        // and always permits moving any nested note back to root (parentNoteID == nil)
         #expect(SecondBrainEngine.canReparent(noteID: root.id, toParentID: root.id, in: store.notes) == false)
         #expect(SecondBrainEngine.canReparent(noteID: root.id, toParentID: networking.id, in: store.notes) == false)
         #expect(SecondBrainEngine.canReparent(noteID: slo.id, toParentID: k8s.id, in: store.notes) == true)
+        #expect(SecondBrainEngine.canReparent(noteID: networking.id, toParentID: nil, in: store.notes) == true)
 
         // Deleting intermediate parent ("Kubernetes") promotes "Networking" to "Estudos de SRE"
         store.deleteNote(id: k8s.id)
         #expect(store.note(for: k8s.id) == nil)
         #expect(store.note(for: networking.id)?.parentNoteID == root.id)
+    }
+
+    @Test("Un-nesting a child note persists parentNoteID == nil and updates hierarchy queries")
+    func unnestingChildNotePersistsNilParent() {
+        let store = PlannerStore(inMemory: true)
+
+        let parent = StandaloneNote(title: "Orquestração")
+        var child = StandaloneNote(title: "AWS Certifications", parentNoteID: parent.id)
+        let grandchild = StandaloneNote(title: "Solutions Architect", parentNoteID: child.id)
+
+        store.upsertNote(parent)
+        store.upsertNote(child)
+        store.upsertNote(grandchild)
+
+        #expect(SecondBrainEngine.childNotes(of: parent.id, in: store.notes).map(\.id) == [child.id])
+        #expect(SecondBrainEngine.ancestorPath(for: grandchild, in: store.notes).map(\.id) == [parent.id, child.id])
+
+        // Move child back to root
+        child.parentNoteID = nil
+        store.upsertNote(child)
+
+        let persistedChild = store.note(for: child.id)
+        #expect(persistedChild != nil)
+        #expect(persistedChild?.parentNoteID == nil)
+        #expect(SecondBrainEngine.childNotes(of: parent.id, in: store.notes).isEmpty)
+        #expect(SecondBrainEngine.descendantCount(of: parent.id, in: store.notes) == 0)
+        // Grandchild remains nested under the un-nested note
+        #expect(SecondBrainEngine.childNotes(of: child.id, in: store.notes).map(\.id) == [grandchild.id])
+        #expect(SecondBrainEngine.ancestorPath(for: grandchild, in: store.notes).map(\.id) == [child.id])
     }
 }
