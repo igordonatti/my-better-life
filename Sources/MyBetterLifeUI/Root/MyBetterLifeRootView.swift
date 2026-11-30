@@ -24,6 +24,8 @@ public struct MyBetterLifeRootView: View {
     @State private var defaultReminderOption: ReminderOption = ReminderPreferences.defaultOption
     @State private var isPhoneSidebarPresented: Bool = false
     @State private var isMacInspectorPresented: Bool = true
+    @State private var isMacWindowFullScreen: Bool = false
+    @State private var editorTabBarWidth: CGFloat = 0
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isDropPrimaryTargeted: Bool = false
     @State private var isDropSecondaryTargeted: Bool = false
@@ -274,9 +276,15 @@ public struct MyBetterLifeRootView: View {
     #if os(macOS)
     private var macOSLayout: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            sidebarContent
-                .navigationSplitViewColumnWidth(min: 252, ideal: 266, max: 300)
-                .toolbar(removing: .sidebarToggle)
+            VStack(spacing: 0) {
+                // Top row shared with the traffic lights (drag / double-click like a title bar).
+                MacTitlebarDoubleClickArea()
+                    .frame(height: MacWindowChromeMetrics.topRowHeight)
+                sidebarContent
+            }
+            .ignoresSafeArea(.container, edges: .top)
+            .navigationSplitViewColumnWidth(min: 252, ideal: 266, max: 300)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
                 if let alert = reminderCoordinator.activeInAppAlert {
@@ -302,6 +310,8 @@ public struct MyBetterLifeRootView: View {
                             agendaInlineHeaderBar
                             timelinePane
                         }
+                        // Header shares the top row with the traffic lights (no empty title strip).
+                        .ignoresSafeArea(.container, edges: .top)
                         .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
 
                     case .notes:
@@ -309,11 +319,13 @@ public struct MyBetterLifeRootView: View {
                             notesInlineHeaderBar
                             NotesWorkspaceView(store: store, viewModel: viewModel)
                         }
+                        .ignoresSafeArea(.container, edges: .top)
                         .frame(minWidth: 260, maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
                 .inspector(isPresented: $isMacInspectorPresented) {
                     unifiedInspectorPane
+                        .ignoresSafeArea(.container, edges: .top)
                         .inspectorColumnWidth(min: 360, ideal: 460, max: 960)
                 }
             }
@@ -328,7 +340,9 @@ public struct MyBetterLifeRootView: View {
             .background(AppTheme.canvasBackground)
         }
         .navigationSplitViewStyle(.balanced)
-        .toolbar(.hidden, for: .windowToolbar)
+        .toolbar(removing: .title)
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .macUnifiedTitlebar(isFullScreen: $isMacWindowFullScreen)
         .applyAppTheme()
         .onChange(of: viewModel.activeEditorTab) { _, newValue in
             if newValue != nil && !isMacInspectorPresented {
@@ -502,9 +516,13 @@ public struct MyBetterLifeRootView: View {
 
             inspectorToggleButton
         }
-        .padding(.leading, columnVisibility == .detailOnly ? 76 : 12)
+        .padding(.leading, MacWindowChromeMetrics.headerLeadingInset(
+            isSidebarCollapsed: columnVisibility == .detailOnly,
+            isFullScreen: isMacWindowFullScreen
+        ))
         .padding(.trailing, 12)
-        .frame(height: 40)
+        .frame(height: MacWindowChromeMetrics.topRowHeight)
+        .macTitlebarDoubleClickRegion()
         .background(AppTheme.canvasBackground)
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -552,9 +570,13 @@ public struct MyBetterLifeRootView: View {
 
             inspectorToggleButton
         }
-        .padding(.leading, columnVisibility == .detailOnly ? 76 : 12)
+        .padding(.leading, MacWindowChromeMetrics.headerLeadingInset(
+            isSidebarCollapsed: columnVisibility == .detailOnly,
+            isFullScreen: isMacWindowFullScreen
+        ))
         .padding(.trailing, 12)
-        .frame(height: 40)
+        .frame(height: MacWindowChromeMetrics.topRowHeight)
+        .macTitlebarDoubleClickRegion()
         .background(AppTheme.canvasBackground)
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -619,6 +641,10 @@ public struct MyBetterLifeRootView: View {
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .top) {
+                    MacTitlebarDoubleClickArea()
+                        .frame(height: MacWindowChromeMetrics.topRowHeight)
+                }
                 .background(AppTheme.canvasBackground)
             }
         }
@@ -746,7 +772,13 @@ public struct MyBetterLifeRootView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
+                    // Fill the bar so its empty trailing area double-clicks like a title bar
+                    // (tabs keep their ideal width).
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: editorTabBarWidth, alignment: .leading)
+                    .macTitlebarDoubleClickRegion()
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { editorTabBarWidth = $0 }
                 .onChange(of: viewModel.activeEditorTab) { _, newTab in
                     if let newTab {
                         withAnimation(.easeInOut(duration: 0.18)) {
