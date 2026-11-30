@@ -1,6 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import MyBetterLifeCore
+#if os(macOS)
+import AppKit
+#endif
 
 /// Drag payload for reparenting a note onto another note in the hierarchical Notes tree on macOS.
 private enum NoteHierarchyDragPayload {
@@ -39,6 +42,20 @@ public struct NotesWorkspaceView: View {
     @State private var dropTargetNoteID: UUID? = nil
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("mbl.notesListPaneWidth") private var storedNotesListWidth: Double = 310
+    @State private var dragStartListWidth: CGFloat? = nil
+    @State private var isResizerHovering: Bool = false
+    @State private var isResizingPane: Bool = false
+    @State private var isResizeCursorPushed: Bool = false
+    @State private var tearingOffNoteTabID: String? = nil
+    @State private var isNoteTearOffThresholdReached: Bool = false
+
+    private static let minNotesListWidth: CGFloat = 220
+    private static let maxNotesListWidth: CGFloat = 520
+
+    private var clampedNotesListWidth: CGFloat {
+        min(max(CGFloat(storedNotesListWidth), Self.minNotesListWidth), Self.maxNotesListWidth)
+    }
     #endif
 
     public init(store: PlannerStore, viewModel: PlannerViewModel) {
@@ -124,14 +141,13 @@ public struct NotesWorkspaceView: View {
             #if os(macOS)
             HStack(spacing: 0) {
                 notesListPane
-                    .frame(minWidth: 270, idealWidth: 310, maxWidth: 350, maxHeight: .infinity)
+                    .frame(width: clampedNotesListWidth)
+                    .frame(maxHeight: .infinity)
 
-                Rectangle()
-                    .fill(AppTheme.hairline)
-                    .frame(width: 0.75)
+                notesPaneResizeHandle
 
                 noteEditorPane
-                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
             }
             #else
             NavigationStack {
@@ -658,11 +674,69 @@ public struct NotesWorkspaceView: View {
         }
     }
 
-    // MARK: - Right Full-Width Markdown Editor Pane (macOS)
+    // MARK: - Right Full-Width Markdown Editor Pane & Resize Handle (macOS)
 
     #if os(macOS)
+    private var notesPaneResizeHandle: some View {
+        let isActive = isResizerHovering || isResizingPane
+
+        return ZStack {
+            Color.clear
+            Rectangle()
+                .fill(isActive ? Color.accentColor.opacity(0.55) : AppTheme.hairline)
+                .frame(width: isActive ? 2 : 0.75)
+        }
+        .frame(width: 7)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            isResizerHovering = hovering
+            updateResizeCursor(active: hovering || isResizingPane)
+        }
+        .gesture(
+            DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { value in
+                    if dragStartListWidth == nil {
+                        dragStartListWidth = clampedNotesListWidth
+                    }
+                    isResizingPane = true
+                    updateResizeCursor(active: true)
+                    let base = dragStartListWidth ?? clampedNotesListWidth
+                    let clamped = min(
+                        max(base + value.translation.width, Self.minNotesListWidth),
+                        Self.maxNotesListWidth
+                    )
+                    storedNotesListWidth = Double(clamped)
+                }
+                .onEnded { _ in
+                    dragStartListWidth = nil
+                    isResizingPane = false
+                    updateResizeCursor(active: isResizerHovering)
+                }
+        )
+        .onDisappear {
+            updateResizeCursor(active: false)
+        }
+    }
+
+    private func updateResizeCursor(active: Bool) {
+        if active && !isResizeCursorPushed {
+            NSCursor.resizeLeftRight.push()
+            isResizeCursorPushed = true
+        } else if !active && isResizeCursorPushed {
+            NSCursor.pop()
+            isResizeCursorPushed = false
+        }
+    }
+
     private var noteEditorPane: some View {
-        Group {
+        let openTabs = viewModel.resolvedOpenNoteTabs(in: store)
+
+        return VStack(spacing: 0) {
+            if !openTabs.isEmpty {
+                noteTabBar(tabs: openTabs)
+            }
+
             if let item = selectedNoteItem {
                 UnifiedNoteEditorView(
                     store: store,
@@ -693,6 +767,163 @@ public struct NotesWorkspaceView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(AppTheme.canvasBackground)
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppTheme.canvasBackground)
+    }
+
+    private func noteTabBar(tabs: [UnifiedNoteItem]) -> some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(tabs) { item in
+                            let isActive = viewModel.selectedNoteItemID == item.id
+                            let isTearingThis = tearingOffNoteTabID == item.id
+                            let accent = Color(hex: item.category?.colorHex ?? AppTheme.defaultAccentHex)
+
+                            HStack(spacing: 6) {
+                                if item.isGlobal {
+                                    Image(systemName: "globe")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(accent)
+                                } else {
+                                    Circle()
+                                        .fill(accent)
+                                        .frame(width: 7, height: 7)
+                                }
+
+                                Text(item.title.isEmpty ? L10n.untitledNote : item.title)
+                                    .font(.caption.weight(isActive ? .semibold : .medium))
+                                    .foregroundStyle(isActive ? .primary : .secondary)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: 148, alignment: .leading)
+
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.14)) {
+                                        viewModel.closeNoteTab(item.id)
+                                    }
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(.tertiary)
+                                        .frame(width: 16, height: 16)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .help("Fechar aba (⌘W)")
+                            }
+                            .padding(.leading, 9)
+                            .padding(.trailing, 5)
+                            .padding(.vertical, 6)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(isTearingThis && isNoteTearOffThresholdReached
+                                          ? Color.accentColor.opacity(0.18)
+                                          : (isActive ? AppTheme.canvasBackground : AppTheme.secondarySurface.opacity(0.65)))
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(
+                                        isTearingThis && isNoteTearOffThresholdReached
+                                            ? Color.accentColor
+                                            : (isActive ? accent.opacity(0.5) : AppTheme.hairline.opacity(0.5)),
+                                        style: isTearingThis && isNoteTearOffThresholdReached
+                                            ? StrokeStyle(lineWidth: 1.4, dash: [4, 2])
+                                            : StrokeStyle(lineWidth: isActive ? 1.1 : 0.6)
+                                    )
+                            }
+                            .scaleEffect(isTearingThis ? 0.96 : 1.0)
+                            .opacity(isTearingThis && isNoteTearOffThresholdReached ? 0.72 : 1.0)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                viewModel.openNoteTab(item.id)
+                            }
+                            .gesture(
+                                DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                                    .onChanged { value in
+                                        guard item.standaloneNote != nil else { return }
+                                        tearingOffNoteTabID = item.id
+                                        let pointer = NSEvent.mouseLocation
+                                        let outsideMainWindow = NSApp?.keyWindow.map { !$0.frame.contains(pointer) } ?? false
+                                        let pulledFar = hypot(value.translation.width, value.translation.height) > 58
+                                        isNoteTearOffThresholdReached = outsideMainWindow || pulledFar
+                                    }
+                                    .onEnded { value in
+                                        guard let standalone = item.standaloneNote else {
+                                            tearingOffNoteTabID = nil
+                                            isNoteTearOffThresholdReached = false
+                                            return
+                                        }
+                                        let pointer = NSEvent.mouseLocation
+                                        let outsideMainWindow = NSApp?.keyWindow.map { !$0.frame.contains(pointer) } ?? false
+                                        let pulledFar = hypot(value.translation.width, value.translation.height) > 58
+                                        let shouldDetach = outsideMainWindow || pulledFar
+                                        tearingOffNoteTabID = nil
+                                        isNoteTearOffThresholdReached = false
+
+                                        if shouldDetach {
+                                            openWindow(
+                                                id: DetachedEditorTarget.windowID,
+                                                value: DetachedEditorTarget.standaloneNote(standalone.id)
+                                            )
+                                            viewModel.closeNoteTab(item.id)
+                                        }
+                                    }
+                            )
+                            .contextMenu {
+                                if let standalone = item.standaloneNote {
+                                    Button {
+                                        openWindow(
+                                            id: DetachedEditorTarget.windowID,
+                                            value: DetachedEditorTarget.standaloneNote(standalone.id)
+                                        )
+                                        viewModel.closeNoteTab(item.id)
+                                    } label: {
+                                        Label("Destacar em nova janela", systemImage: "arrow.up.forward.app")
+                                    }
+                                }
+
+                                Button {
+                                    viewModel.closeNoteTab(item.id)
+                                } label: {
+                                    Label("Fechar aba (⌘W)", systemImage: "xmark")
+                                }
+                            }
+                            .id(item.id)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                }
+                .onChange(of: viewModel.selectedNoteItemID) { _, newID in
+                    if let newID {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            proxy.scrollTo(newID, anchor: .center)
+                        }
+                    }
+                }
+            }
+
+            if isNoteTearOffThresholdReached {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.up.forward.app")
+                        .font(.caption2.weight(.semibold))
+                    Text("Solte para destacar em nova janela")
+                        .font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(Color.accentColor)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+                .background(Color.accentColor.opacity(0.10))
+                .transition(.opacity)
+            }
+        }
+        .background(AppTheme.secondarySurface.opacity(0.45))
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(AppTheme.hairline)
+                .frame(height: 0.75)
         }
     }
     #endif

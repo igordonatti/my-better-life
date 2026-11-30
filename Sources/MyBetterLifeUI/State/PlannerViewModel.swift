@@ -130,6 +130,7 @@ public final class PlannerViewModel {
     public var notesFilterByDay: Bool = false
     public var notesSearchQuery: String = ""
     public var selectedNoteItemID: String? = nil
+    public var openNoteTabs: [String] = []
     public var shouldFocusNoteTitleField: Bool = false
 
     public var pendingRecurrenceDecision: PendingRecurrenceDecision? = nil
@@ -188,7 +189,7 @@ public final class PlannerViewModel {
         selectedItems = [ref]
         #if os(macOS)
         if !focusTitle {
-            NSApp.keyWindow?.makeFirstResponder(nil)
+            NSApp?.keyWindow?.makeFirstResponder(nil)
         }
         #elseif os(iOS)
         isPhoneEditorSheetPresented = true
@@ -215,17 +216,26 @@ public final class PlannerViewModel {
         }
     }
 
-    /// Closes the currently active block tab in the right-hand inspector (`⌘W` on macOS).
+    /// Closes the currently active block tab (Agenda) or note tab (Notes) (`⌘W` on macOS).
     /// Returns `true` if a tab was closed (so the app window itself does not close).
     @discardableResult
     public func closeActiveTab() -> Bool {
-        guard selectedSection == .agenda,
-              let current = selectedItem,
-              openBlockTabs.contains(current) else {
-            return false
+        switch selectedSection {
+        case .agenda:
+            guard let current = selectedItem,
+                  openBlockTabs.contains(current) else {
+                return false
+            }
+            closeTab(current)
+            return true
+        case .notes:
+            guard let currentNoteID = selectedNoteItemID,
+                  openNoteTabs.contains(currentNoteID) else {
+                return false
+            }
+            closeNoteTab(currentNoteID)
+            return true
         }
-        closeTab(current)
-        return true
     }
 
     public func occurrenceRef(for occurrence: DayOccurrence) -> SelectedItemRef? {
@@ -331,7 +341,7 @@ public final class PlannerViewModel {
         }
         #if os(macOS)
         // Resign text focus after deletion so immediate ⌘Z / ⌃Z restores the deleted block or note
-        NSApp.keyWindow?.makeFirstResponder(nil)
+        NSApp?.keyWindow?.makeFirstResponder(nil)
         #endif
     }
 
@@ -1153,6 +1163,7 @@ public final class PlannerViewModel {
             store.upsertBlock(override)
             closeTab(.block(override.id))
             closeTab(.virtualOccurrence(seriesID: series.id, dayStart: occurrence.dayStart))
+            closeNoteTab("agenda-\(override.id.uuidString)")
             return override.id
         }
 
@@ -1161,6 +1172,7 @@ public final class PlannerViewModel {
             Task { await ReminderScheduler.shared.cancel(identifier: blockID) }
             store.deleteBlock(id: block.id)
             closeTab(.block(block.id))
+            closeNoteTab("agenda-\(block.id.uuidString)")
         }
         return nil
     }
@@ -1478,14 +1490,50 @@ public final class PlannerViewModel {
 
     // MARK: - Notes Workspace CRUD & Agenda Bridge
 
-    public func selectNoteItem(_ item: UnifiedNoteItem, focusTitle: Bool = false) {
+    public func openNoteTab(_ itemID: String, focusTitle: Bool = false) {
         shouldFocusNoteTitleField = focusTitle
-        selectedNoteItemID = item.id
+        if !openNoteTabs.contains(itemID) {
+            openNoteTabs.append(itemID)
+        }
+        selectedNoteItemID = itemID
         #if os(macOS)
         if !focusTitle {
-            NSApp.keyWindow?.makeFirstResponder(nil)
+            NSApp?.keyWindow?.makeFirstResponder(nil)
         }
         #endif
+    }
+
+    public func closeNoteTab(_ itemID: String) {
+        guard let idx = openNoteTabs.firstIndex(of: itemID) else {
+            if selectedNoteItemID == itemID { selectedNoteItemID = nil }
+            return
+        }
+        openNoteTabs.remove(at: idx)
+        if selectedNoteItemID == itemID {
+            if openNoteTabs.isEmpty {
+                selectedNoteItemID = nil
+            } else {
+                let nextIdx = min(idx, openNoteTabs.count - 1)
+                selectedNoteItemID = openNoteTabs[nextIdx]
+            }
+        }
+    }
+
+    public func resolvedOpenNoteTabs(in store: PlannerStore) -> [UnifiedNoteItem] {
+        guard !openNoteTabs.isEmpty else { return [] }
+        let allItems = NotesLibraryEngine.items(
+            notes: store.notes,
+            blocks: store.blocks,
+            categories: store.categories,
+            attachments: store.attachments,
+            originFilter: .all
+        )
+        let byID = Dictionary(uniqueKeysWithValues: allItems.map { ($0.id, $0) })
+        return openNoteTabs.compactMap { byID[$0] }
+    }
+
+    public func selectNoteItem(_ item: UnifiedNoteItem, focusTitle: Bool = false) {
+        openNoteTab(item.id, focusTitle: focusTitle)
     }
 
     @discardableResult
@@ -1502,8 +1550,7 @@ public final class PlannerViewModel {
             notesOriginFilter = .all
         }
         notesFilterByDay = false
-        selectedNoteItemID = "note-\(note.id.uuidString)"
-        shouldFocusNoteTitleField = true
+        openNoteTab("note-\(note.id.uuidString)", focusTitle: true)
         return note
     }
 
@@ -1521,8 +1568,7 @@ public final class PlannerViewModel {
             notesOriginFilter = .all
         }
         notesFilterByDay = false
-        selectedNoteItemID = "note-\(note.id.uuidString)"
-        shouldFocusNoteTitleField = false
+        openNoteTab("note-\(note.id.uuidString)", focusTitle: false)
         return note
     }
 
@@ -1642,9 +1688,7 @@ public final class PlannerViewModel {
             .map { (childID: $0.id, previousParentID: Optional(latest.id)) }
 
         store.deleteNote(id: latest.id)
-        if selectedNoteItemID == "note-\(latest.id.uuidString)" {
-            selectedNoteItemID = nil
-        }
+        closeNoteTab("note-\(latest.id.uuidString)")
 
         let name = latest.title.trimmingCharacters(in: .whitespacesAndNewlines)
         pushDeletionUndo(DeletionUndoEntry(
@@ -1670,9 +1714,7 @@ public final class PlannerViewModel {
             let atts = store.attachments(forBlockID: latest.id)
             store.deleteBlock(id: latest.id)
             closeTab(.block(latest.id))
-            if selectedNoteItemID == item.id {
-                selectedNoteItemID = nil
-            }
+            closeNoteTab(item.id)
             let name = latest.title.trimmingCharacters(in: .whitespacesAndNewlines)
             pushDeletionUndo(DeletionUndoEntry(
                 label: name.isEmpty ? "Bloco apagado" : "\"\(name)\" apagado",
@@ -1759,19 +1801,17 @@ public final class PlannerViewModel {
             notesOriginFilter = .all
         }
         notesFilterByDay = false
-        selectedNoteItemID = "note-\(note.id.uuidString)"
-        shouldFocusNoteTitleField = title.isEmpty
+        openNoteTab("note-\(note.id.uuidString)", focusTitle: title.isEmpty)
         return note
     }
 
-    public func openGlobalNoteInNotes(_ note: StandaloneNote) {
+    public func openGlobalNoteInNotes(_ note: StandaloneNote, focusTitle: Bool = false) {
         selectedSection = .notes
         if notesOriginFilter == .agendaOnly || notesOriginFilter == .standaloneOnly {
             notesOriginFilter = .all
         }
         notesFilterByDay = false
-        selectedNoteItemID = "note-\(note.id.uuidString)"
-        shouldFocusNoteTitleField = false
+        openNoteTab("note-\(note.id.uuidString)", focusTitle: focusTitle)
     }
 
     public func toggleGlobalFlag(for note: StandaloneNote, in store: PlannerStore) {
@@ -1982,10 +2022,7 @@ public final class PlannerViewModel {
         }
 
         if openCreated {
-            openGlobalNoteInNotes(child)
-            if finalTitle.isEmpty {
-                shouldFocusNoteTitleField = true
-            }
+            openGlobalNoteInNotes(child, focusTitle: finalTitle.isEmpty)
         }
         return child
     }

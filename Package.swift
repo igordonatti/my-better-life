@@ -44,6 +44,11 @@ let package = Package(
             name: "MyBetterLifeCoreTests",
             dependencies: ["MyBetterLifeCore"],
             path: "Tests/MyBetterLifeCoreTests"
+        ),
+        .testTarget(
+            name: "MyBetterLifeUITests",
+            dependencies: ["MyBetterLifeCore", "MyBetterLifeUI"],
+            path: "Tests/MyBetterLifeUITests"
         )
     ]
 )

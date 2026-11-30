@@ -290,7 +290,7 @@ public struct MyBetterLifeRootView: View {
                             .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
                             .inspector(isPresented: $isMacInspectorPresented) {
                                 inspectorPane
-                                    .inspectorColumnWidth(min: 350, ideal: 390, max: 480)
+                                    .inspectorColumnWidth(min: 350, ideal: 400, max: 780)
                             }
                             .toolbar {
                                 agendaToolbarContent
