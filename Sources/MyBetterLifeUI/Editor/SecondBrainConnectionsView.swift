@@ -244,7 +244,7 @@ public struct SecondBrainConnectionsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 6))
             .help(isExpanded ? "Recolher subnotas e conexões" : "Expandir subnotas e conexões")
 
             if currentNote != nil {
@@ -269,7 +269,7 @@ public struct SecondBrainConnectionsView: View {
                     .padding(.vertical, 4)
                     .background(accentColor.opacity(0.12), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactiveCapsule)
             }
         }
         .padding(.horizontal, isDockedDrawer ? 22 : 0)
