@@ -33,6 +33,7 @@ public struct RichNoteEditorView: View {
     @State private var isDropTargeted: Bool = false
     @State private var expandedAttachment: BlockAttachment? = nil
     @State private var pendingFormatCommand: PendingMarkdownFormat? = nil
+    @State private var cursorState = EditorCursorState()
 
     public init(
         markdown: Binding<String>,
@@ -62,6 +63,23 @@ public struct RichNoteEditorView: View {
         Dictionary(uniqueKeysWithValues: attachments.map { ($0.id, $0) })
     }
 
+    private var inlineReferencedAttachmentIDs: Set<UUID> {
+        InlineAttachmentMarkdown.referencedAttachmentIDs(in: markdown)
+    }
+
+    private var orphanAttachments: [BlockAttachment] {
+        let referenced = inlineReferencedAttachmentIDs
+        return attachments.filter { !referenced.contains($0.id) }
+    }
+
+    private var galleryAttachments: [BlockAttachment] {
+        #if os(macOS)
+        return orphanAttachments
+        #else
+        return attachments
+        #endif
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             minimalMarkdownToolbar
@@ -87,10 +105,15 @@ public struct RichNoteEditorView: View {
                         #if os(macOS)
                         LiveMarkdownMacTextView(
                             text: $markdown,
+                            attachments: attachments,
                             accentNSColor: NSColor(accentColor),
                             pendingFormatCommand: $pendingFormatCommand,
+                            cursorState: cursorState,
                             onPasteImage: { imageData in
-                                onAttachImage(imageData, "imagem-\(Int(Date().timeIntervalSince1970)).png")
+                                attachImageAtCursor(imageData, fileName: "imagem-\(Int(Date().timeIntervalSince1970)).png")
+                            },
+                            onTapAttachment: { attachment in
+                                expandedAttachment = attachment
                             },
                             onOpenURL: { url in
                                 if url.scheme == "mbl-wikilink" {
@@ -123,9 +146,12 @@ public struct RichNoteEditorView: View {
                 handleImageDrop(providers)
             }
 
-            if !isRenderedPreview && !attachments.isEmpty {
-                attachmentsGallery
+            if !isRenderedPreview && !galleryAttachments.isEmpty {
+                attachmentsGallery(for: galleryAttachments)
             }
+        }
+        .onChange(of: attachments.map(\.id)) { _, _ in
+            relocatePendingInsertedImagesIfNeeded()
         }
         .fileImporter(
             isPresented: $isFileImporterPresented,
@@ -137,7 +163,7 @@ public struct RichNoteEditorView: View {
                 let accessed = url.startAccessingSecurityScopedResource()
                 defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                 if let data = try? Data(contentsOf: url) {
-                    onAttachImage(data, url.lastPathComponent)
+                    attachImageAtCursor(data, fileName: url.lastPathComponent)
                 }
             }
         }
@@ -149,66 +175,66 @@ public struct RichNoteEditorView: View {
     // MARK: - Minimal Markdown Toolbar
 
     private var minimalMarkdownToolbar: some View {
-        HStack(spacing: 6) {
+        HStack(alignment: isRenderedPreview ? .center : .top, spacing: 6) {
             if !isRenderedPreview {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 2) {
-                        toolbarButton(systemImage: "number", help: "\(L10n.insertHeading) (⌘⇧H · ⌘⌥1–3)") {
-                            triggerFormat(.heading(level: nil))
-                        }
-                        toolbarButton(systemImage: "bold", help: "\(L10n.insertBold) (⌘B / ⌃B)") {
-                            triggerFormat(.bold)
-                        }
-                        toolbarButton(systemImage: "italic", help: "\(L10n.insertItalic) (⌘I / ⌃I)") {
-                            triggerFormat(.italic)
-                        }
-                        toolbarButton(systemImage: "strikethrough", help: "Tachado (⌘⇧X / ⌃⇧X)") {
-                            triggerFormat(.strikethrough)
-                        }
-                        toolbarButton(systemImage: "chevron.left.forwardslash.chevron.right", help: "Código inline (⌘` / ⌘⇧C)") {
-                            triggerFormat(.inlineCode)
-                        }
-                        toolbarButton(systemImage: "checklist", help: "\(L10n.insertChecklist) (⌘L · ⌘↩ marcar)") {
-                            triggerFormat(.checklist)
-                        }
-                        toolbarButton(systemImage: "list.bullet", help: "Lista (⌘⇧8)") {
-                            triggerFormat(.bulletList)
-                        }
+                FlowLayout(spacing: 2, lineSpacing: 4) {
+                    toolbarButton(systemImage: "number", help: "\(L10n.insertHeading) (⌘⇧H · ⌘⌥1–3)") {
+                        triggerFormat(.heading(level: nil))
+                    }
+                    toolbarButton(systemImage: "bold", help: "\(L10n.insertBold) (⌘B / ⌃B)") {
+                        triggerFormat(.bold)
+                    }
+                    toolbarButton(systemImage: "italic", help: "\(L10n.insertItalic) (⌘I / ⌃I)") {
+                        triggerFormat(.italic)
+                    }
+                    toolbarButton(systemImage: "strikethrough", help: "Tachado (⌘⇧X / ⌃⇧X)") {
+                        triggerFormat(.strikethrough)
+                    }
+                    toolbarButton(systemImage: "chevron.left.forwardslash.chevron.right", help: "Código inline (⌘` / ⌘⇧C)") {
+                        triggerFormat(.inlineCode)
+                    }
+                    toolbarButton(systemImage: "checklist", help: "\(L10n.insertChecklist) (⌘L · ⌘↩ marcar)") {
+                        triggerFormat(.checklist)
+                    }
+                    toolbarButton(systemImage: "list.bullet", help: "Lista (⌘⇧8)") {
+                        triggerFormat(.bulletList)
+                    }
 
-                        Divider()
-                            .frame(height: 14)
-                            .padding(.horizontal, 2)
+                    Rectangle()
+                        .fill(AppTheme.hairline.opacity(0.75))
+                        .frame(width: 1, height: 14)
+                        .padding(.horizontal, 3)
 
-                        Button {
-                            isLinkPopoverPresented = true
-                        } label: {
-                            Image(systemName: "link")
-                                .font(.system(size: 12, weight: .medium))
-                                .frame(width: 24, height: 24)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .help("\(L10n.insertLink) (⌘⇧K)")
-                        .popover(isPresented: $isLinkPopoverPresented) {
-                            linkPopoverContent
-                        }
+                    Button {
+                        isLinkPopoverPresented = true
+                    } label: {
+                        Image(systemName: "link")
+                            .font(.system(size: 12, weight: .medium))
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("\(L10n.insertLink) (⌘⇧K)")
+                    .popover(isPresented: $isLinkPopoverPresented) {
+                        linkPopoverContent
+                    }
 
-                        toolbarButton(systemImage: "photo", help: L10n.insertImage) {
-                            isFileImporterPresented = true
-                        }
+                    toolbarButton(systemImage: "photo", help: L10n.insertImage) {
+                        isFileImporterPresented = true
+                    }
 
-                        toolbarButton(systemImage: "doc.on.clipboard", help: "Colar imagem do clipboard") {
-                            if let pngData = PlatformHelpers.pngDataFromClipboard() {
-                                onAttachImage(pngData, "colado-\(Int(Date().timeIntervalSince1970)).png")
-                            }
-                        }
-
-                        toolbarButton(systemImage: "point.3.connected.trianglepath.dotted", help: "Citar ou criar subnota ([[ ou @)") {
-                            appendInlineSnippet("[[")
+                    toolbarButton(systemImage: "doc.on.clipboard", help: "Colar imagem do clipboard") {
+                        if let pngData = PlatformHelpers.pngDataFromClipboard() {
+                            attachImageAtCursor(pngData, fileName: "colado-\(Int(Date().timeIntervalSince1970)).png")
                         }
                     }
+
+                    toolbarButton(systemImage: "point.3.connected.trianglepath.dotted", help: "Citar ou criar subnota ([[ ou @)") {
+                        appendInlineSnippet("[[")
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text("Visualização formatada")
                     .font(.caption.weight(.medium))
@@ -516,12 +542,12 @@ public struct RichNoteEditorView: View {
         .frame(width: 280)
     }
 
-    // MARK: - Inline Image Gallery
+    // MARK: - Orphan Attachments Gallery
 
-    private var attachmentsGallery: some View {
+    private func attachmentsGallery(for items: [BlockAttachment]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Divider()
-            ForEach(attachments) { attachment in
+            ForEach(items) { attachment in
                 if let img = PlatformHelpers.swiftUIImage(from: attachment.imageData) {
                     ZStack(alignment: .topTrailing) {
                         img
@@ -550,6 +576,46 @@ public struct RichNoteEditorView: View {
     }
 
     // MARK: - Helpers
+
+    private func attachImageAtCursor(_ data: Data, fileName: String) {
+        if cursorState.pendingImageInsertion == nil {
+            let fallbackOffset = (markdown as NSString).length
+            let insertionOffset = min(cursorState.markdownOffset ?? fallbackOffset, fallbackOffset)
+            cursorState.pendingImageInsertion = PendingImageInsertion(
+                insertionOffset: insertionOffset,
+                originalMarkdown: markdown,
+                existingAttachmentIDs: Set(attachments.map(\.id))
+            )
+        }
+        onAttachImage(data, fileName)
+    }
+
+    private func relocatePendingInsertedImagesIfNeeded() {
+        guard let pending = cursorState.pendingImageInsertion else { return }
+        let newAttachments = attachments.filter { !pending.existingAttachmentIDs.contains($0.id) }
+        guard !newAttachments.isEmpty else { return }
+        cursorState.pendingImageInsertion = nil
+
+        let originalLength = (pending.originalMarkdown as NSString).length
+        let clampedOffset = max(0, min(pending.insertionOffset, originalLength))
+
+        // If cursor was already at the end of the note, PlannerViewModel's append is already in place.
+        if clampedOffset >= originalLength {
+            cursorState.desiredCursorMarkdownOffset = (markdown as NSString).length
+            return
+        }
+
+        let tokens = newAttachments.map { "![](\(RichNoteDocument.attachmentScheme)\($0.id.uuidString))" }
+        let result = InlineAttachmentMarkdown.insertTokens(
+            tokens,
+            into: pending.originalMarkdown,
+            atUTF16Offset: clampedOffset
+        )
+        cursorState.desiredCursorMarkdownOffset = result.newCursorUTF16Offset
+        if markdown != result.markdown {
+            markdown = result.markdown
+        }
+    }
 
     private func triggerFormat(_ action: MarkdownFormatAction) {
         #if os(macOS)
@@ -588,7 +654,7 @@ public struct RichNoteEditorView: View {
                     guard let url, let data = try? Data(contentsOf: url) else { return }
                     let fileName = url.lastPathComponent
                     DispatchQueue.main.async {
-                        onAttachImage(data, fileName)
+                        attachImageAtCursor(data, fileName: fileName)
                     }
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
@@ -596,12 +662,136 @@ public struct RichNoteEditorView: View {
                 provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
                     guard let data else { return }
                     DispatchQueue.main.async {
-                        onAttachImage(data, "anexo-\(Int(Date().timeIntervalSince1970)).png")
+                        attachImageAtCursor(data, fileName: "anexo-\(Int(Date().timeIntervalSince1970)).png")
                     }
                 }
             }
         }
         return handled
+    }
+}
+
+/// Lightweight wrapping horizontal layout so toolbar controls wrap cleanly onto multiple rows with no horizontal scroll.
+private struct FlowLayout: Layout {
+    var spacing: CGFloat = 2
+    var lineSpacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var currentLineWidth: CGFloat = 0
+        var currentLineHeight: CGFloat = 0
+        var totalHeight: CGFloat = 0
+        var maxLineWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentLineWidth > 0 && currentLineWidth + spacing + size.width > maxWidth {
+                totalHeight += currentLineHeight + lineSpacing
+                maxLineWidth = max(maxLineWidth, currentLineWidth)
+                currentLineWidth = size.width
+                currentLineHeight = size.height
+            } else {
+                currentLineWidth = currentLineWidth == 0 ? size.width : (currentLineWidth + spacing + size.width)
+                currentLineHeight = max(currentLineHeight, size.height)
+            }
+        }
+
+        totalHeight += currentLineHeight
+        maxLineWidth = max(maxLineWidth, currentLineWidth)
+        let resolvedWidth = maxWidth.isFinite ? maxWidth : maxLineWidth
+        return CGSize(width: resolvedWidth, height: totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var lines: [[(subview: LayoutSubview, size: CGSize)]] = []
+        var currentLine: [(subview: LayoutSubview, size: CGSize)] = []
+        var currentLineWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if !currentLine.isEmpty && currentLineWidth + spacing + size.width > bounds.width {
+                lines.append(currentLine)
+                currentLine = [(subview, size)]
+                currentLineWidth = size.width
+            } else {
+                currentLine.append((subview, size))
+                currentLineWidth = currentLineWidth == 0 ? size.width : (currentLineWidth + spacing + size.width)
+            }
+        }
+        if !currentLine.isEmpty {
+            lines.append(currentLine)
+        }
+
+        var y = bounds.minY
+        for line in lines {
+            let lineHeight = line.map(\.size.height).max() ?? 0
+            var x = bounds.minX
+            for item in line {
+                let itemY = y + (lineHeight - item.size.height) / 2
+                item.subview.place(
+                    at: CGPoint(x: x, y: itemY),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(item.size)
+                )
+                x += item.size.width + spacing
+            }
+            y += lineHeight + lineSpacing
+        }
+    }
+}
+
+private struct PendingImageInsertion {
+    let insertionOffset: Int
+    let originalMarkdown: String
+    let existingAttachmentIDs: Set<UUID>
+}
+
+@MainActor
+private final class EditorCursorState {
+    var markdownOffset: Int? = nil
+    var pendingImageInsertion: PendingImageInsertion? = nil
+    var desiredCursorMarkdownOffset: Int? = nil
+}
+
+/// Shared parser & cursor-insertion helpers for `![caption](attachment://<UUID>)` tokens.
+private enum InlineAttachmentMarkdown {
+    static let regex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"!\[([^\]\n]*)\]\(attachment://([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\)"#,
+        options: [.caseInsensitive]
+    )
+
+    static func referencedAttachmentIDs(in markdown: String) -> Set<UUID> {
+        guard let regex, !markdown.isEmpty else { return [] }
+        let ns = markdown as NSString
+        let matches = regex.matches(in: markdown, range: NSRange(location: 0, length: ns.length))
+        var ids = Set<UUID>()
+        for match in matches {
+            let uuidStr = ns.substring(with: match.range(at: 2))
+            if let uuid = UUID(uuidString: uuidStr) {
+                ids.insert(uuid)
+            }
+        }
+        return ids
+    }
+
+    static func insertTokens(
+        _ tokens: [String],
+        into markdown: String,
+        atUTF16Offset offset: Int
+    ) -> (markdown: String, newCursorUTF16Offset: Int) {
+        let ns = markdown as NSString
+        let clamped = max(0, min(offset, ns.length))
+        let prefix = ns.substring(to: clamped)
+        let suffix = ns.substring(from: clamped)
+
+        let leadingNewline = (!prefix.isEmpty && !prefix.hasSuffix("\n")) ? "\n" : ""
+        let trailingNewline = (suffix.isEmpty || !suffix.hasPrefix("\n")) ? "\n" : ""
+        let joinedTokens = tokens.joined(separator: "\n")
+        let insertion = leadingNewline + joinedTokens + trailingNewline
+
+        let updated = prefix + insertion + suffix
+        let newCursor = (prefix as NSString).length + (insertion as NSString).length
+        return (updated, newCursor)
     }
 }
 
@@ -641,7 +831,79 @@ private struct AttachmentLightboxSheet: View {
 }
 
 #if os(macOS)
-// MARK: - Live-Styled Markdown NSTextView (Bear / Obsidian style)
+// MARK: - Live-Styled Markdown NSTextView (Bear / Obsidian / Apple Notes style)
+
+private final class InlineImageAttachmentCell: NSTextAttachmentCell {
+    private let originalImageSize: NSSize
+
+    @MainActor
+    init(inlineImage: NSImage) {
+        self.originalImageSize = inlineImage.size
+        super.init(imageCell: inlineImage)
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
+        guard let image = self.image else { return }
+        NSGraphicsContext.saveGraphicsState()
+        let path = NSBezierPath(roundedRect: cellFrame, xRadius: 10, yRadius: 10)
+        path.addClip()
+        image.draw(
+            in: cellFrame,
+            from: .zero,
+            operation: .sourceOver,
+            fraction: 1.0,
+            respectFlipped: true,
+            hints: [.interpolation: NSImageInterpolation.high]
+        )
+        NSColor.separatorColor.withAlphaComponent(0.35).setStroke()
+        path.lineWidth = 1.0
+        path.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    override func cellFrame(
+        for textContainer: NSTextContainer,
+        proposedLineFragment lineFrag: NSRect,
+        glyphPosition position: NSPoint,
+        characterIndex charIndex: Int
+    ) -> NSRect {
+        guard originalImageSize.width > 0, originalImageSize.height > 0 else {
+            return NSRect(x: 0, y: 0, width: 120, height: 80)
+        }
+        let padding = textContainer.lineFragmentPadding * 2
+        let availableWidth = max(120, textContainer.size.width - padding - 4)
+        let maxHeight: CGFloat = 260
+        let scale = min(availableWidth / originalImageSize.width, maxHeight / originalImageSize.height, 1.0)
+        let width = max(48, floor(originalImageSize.width * scale))
+        let height = max(48, floor(originalImageSize.height * scale))
+        return NSRect(x: 0, y: -4, width: width, height: height)
+    }
+}
+
+private final class InlineImageTextAttachment: NSTextAttachment {
+    let attachmentID: UUID
+    let markdownToken: String
+
+    @MainActor
+    init(attachmentID: UUID, markdownToken: String, image: NSImage) {
+        self.attachmentID = attachmentID
+        self.markdownToken = markdownToken
+        super.init(data: nil, ofType: nil)
+        let cell = InlineImageAttachmentCell(inlineImage: image)
+        cell.attachment = self
+        self.attachmentCell = cell
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
 
 private final class ConstrainedMarkdownScrollView: NSScrollView {
     override var intrinsicContentSize: NSSize {
@@ -652,19 +914,29 @@ private final class ConstrainedMarkdownScrollView: NSScrollView {
         super.layout()
         if let textView = documentView as? NSTextView {
             let width = max(140, contentSize.width)
-            if abs(textView.frame.width - width) > 0.5 {
+            let widthChanged = abs(textView.frame.width - width) > 0.5
+            if widthChanged {
                 textView.frame.size.width = width
             }
             textView.textContainer?.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
+            if widthChanged, let storage = textView.textStorage, storage.length > 0 {
+                textView.layoutManager?.invalidateLayout(
+                    forCharacterRange: NSRange(location: 0, length: storage.length),
+                    actualCharacterRange: nil
+                )
+            }
         }
     }
 }
 
 private struct LiveMarkdownMacTextView: NSViewRepresentable {
     @Binding var text: String
+    let attachments: [BlockAttachment]
     let accentNSColor: NSColor
     @Binding var pendingFormatCommand: PendingMarkdownFormat?
+    let cursorState: EditorCursorState
     let onPasteImage: (Data) -> Void
+    let onTapAttachment: (BlockAttachment) -> Void
     let onOpenURL: (URL) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -709,8 +981,11 @@ private struct LiveMarkdownMacTextView: NSViewRepresentable {
             .cursor: NSCursor.pointingHand
         ]
 
-        textView.string = text
-        textView.restyleMarkdown()
+        let attachmentsMap = Dictionary(uniqueKeysWithValues: attachments.map { ($0.id, $0) })
+        context.coordinator.isProgrammaticUpdate = true
+        textView.loadMarkdown(text, attachmentsByID: attachmentsMap)
+        context.coordinator.isProgrammaticUpdate = false
+        cursorState.markdownOffset = textView.markdownOffset(forDisplayOffset: textView.selectedRange().location)
 
         scrollView.documentView = textView
         return scrollView
@@ -730,20 +1005,41 @@ private struct LiveMarkdownMacTextView: NSViewRepresentable {
             .cursor: NSCursor.pointingHand
         ]
 
-        if textView.string != text {
-            let savedSelection = textView.selectedRanges
-            context.coordinator.isProgrammaticUpdate = true
-            textView.string = text
-            textView.restyleMarkdown()
-            let maxLen = (text as NSString).length
-            let clampedSelection = savedSelection.map { rangeVal -> NSValue in
-                let r = rangeVal.rangeValue
-                let loc = min(r.location, maxLen)
-                let len = min(r.length, maxLen - loc)
-                return NSValue(range: NSRange(location: loc, length: len))
+        let attachmentsMap = Dictionary(uniqueKeysWithValues: attachments.map { ($0.id, $0) })
+        textView.pruneImageCache(validIDs: Set(attachmentsMap.keys))
+
+        let currentSerialized = textView.serializedMarkdown()
+        let expectedRenderedIDs = textView.resolvableAttachmentIDs(in: text, attachmentsByID: attachmentsMap)
+        let actualRenderedIDs = textView.renderedAttachmentIDs()
+        let needsReload = (currentSerialized != text) || (expectedRenderedIDs != actualRenderedIDs)
+
+        if needsReload {
+            let targetMarkdownCursor: Int
+            let savedSelectionLength: Int
+            if let desired = cursorState.desiredCursorMarkdownOffset {
+                targetMarkdownCursor = desired
+                savedSelectionLength = 0
+                cursorState.desiredCursorMarkdownOffset = nil
+            } else {
+                let currentSel = textView.selectedRange()
+                targetMarkdownCursor = textView.markdownOffset(forDisplayOffset: currentSel.location)
+                savedSelectionLength = currentSel.length
             }
-            textView.selectedRanges = clampedSelection
+
+            context.coordinator.isProgrammaticUpdate = true
+            textView.loadMarkdown(text, attachmentsByID: attachmentsMap)
+            let storageLen = textView.textStorage?.length ?? 0
+            let newLoc = min(textView.displayOffset(forMarkdownOffset: targetMarkdownCursor), storageLen)
+            let newLen = min(savedSelectionLength, max(0, storageLen - newLoc))
+            textView.setSelectedRange(NSRange(location: newLoc, length: newLen))
+            cursorState.markdownOffset = textView.markdownOffset(forDisplayOffset: newLoc)
             context.coordinator.isProgrammaticUpdate = false
+        } else if let desired = cursorState.desiredCursorMarkdownOffset {
+            cursorState.desiredCursorMarkdownOffset = nil
+            let storageLen = textView.textStorage?.length ?? 0
+            let newLoc = min(textView.displayOffset(forMarkdownOffset: desired), storageLen)
+            textView.setSelectedRange(NSRange(location: newLoc, length: 0))
+            cursorState.markdownOffset = textView.markdownOffset(forDisplayOffset: newLoc)
         } else if accentChanged {
             textView.restyleMarkdown()
         }
@@ -772,10 +1068,29 @@ private struct LiveMarkdownMacTextView: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard !isProgrammaticUpdate,
                   let textView = notification.object as? LiveMarkdownNSTextView else { return }
-            let current = textView.string
+            let current = textView.serializedMarkdown()
             textView.restyleMarkdown()
+            parent.cursorState.markdownOffset = textView.markdownOffset(forDisplayOffset: textView.selectedRange().location)
             if parent.text != current {
                 parent.text = current
+            }
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard !isProgrammaticUpdate,
+                  let textView = notification.object as? LiveMarkdownNSTextView else { return }
+            parent.cursorState.markdownOffset = textView.markdownOffset(forDisplayOffset: textView.selectedRange().location)
+        }
+
+        func textView(
+            _ textView: NSTextView,
+            clickedOn cell: NSTextAttachmentCellProtocol,
+            in cellFrame: NSRect,
+            at charIndex: Int
+        ) {
+            if let inlineAttachment = cell.attachment as? InlineImageTextAttachment,
+               let blockAttachment = parent.attachments.first(where: { $0.id == inlineAttachment.attachmentID }) {
+                parent.onTapAttachment(blockAttachment)
             }
         }
 
@@ -796,6 +1111,7 @@ private final class LiveMarkdownNSTextView: NSTextView {
     var onPasteImage: ((Data) -> Void)?
     var onOpenURL: ((URL) -> Void)?
     var accentNSColor: NSColor = .controlAccentColor
+    private var imageCache: [UUID: NSImage] = [:]
 
     private static let baseFont = NSFont.systemFont(ofSize: 14, weight: .regular)
     private static let boldFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
@@ -813,6 +1129,220 @@ private final class LiveMarkdownNSTextView: NSTextView {
         style.paragraphSpacing = 4
         return style
     }()
+
+    private static let imageParagraphStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 2
+        style.paragraphSpacingBefore = 4
+        style.paragraphSpacing = 6
+        return style
+    }()
+
+    // MARK: - Inline Image Attachment Serialization & Loading
+
+    func pruneImageCache(validIDs: Set<UUID>) {
+        if imageCache.count > validIDs.count {
+            imageCache = imageCache.filter { validIDs.contains($0.key) }
+        }
+    }
+
+    private func cachedImage(for attachment: BlockAttachment) -> NSImage? {
+        if let existing = imageCache[attachment.id] {
+            return existing
+        }
+        guard let decoded = NSImage(data: attachment.imageData) else { return nil }
+        imageCache[attachment.id] = decoded
+        return decoded
+    }
+
+    func resolvableAttachmentIDs(in markdown: String, attachmentsByID: [UUID: BlockAttachment]) -> [UUID] {
+        guard let regex = InlineAttachmentMarkdown.regex, !markdown.isEmpty else { return [] }
+        let ns = markdown as NSString
+        let matches = regex.matches(in: markdown, range: NSRange(location: 0, length: ns.length))
+        var result: [UUID] = []
+        for match in matches {
+            let uuidStr = ns.substring(with: match.range(at: 2))
+            if let uuid = UUID(uuidString: uuidStr),
+               let att = attachmentsByID[uuid],
+               cachedImage(for: att) != nil {
+                result.append(uuid)
+            }
+        }
+        return result
+    }
+
+    func renderedAttachmentIDs() -> [UUID] {
+        guard let storage = textStorage, storage.length > 0 else { return [] }
+        var ids: [UUID] = []
+        let fullRange = NSRange(location: 0, length: storage.length)
+        storage.enumerateAttribute(.attachment, in: fullRange, options: []) { value, range, _ in
+            if let inline = value as? InlineImageTextAttachment {
+                for _ in 0..<range.length {
+                    ids.append(inline.attachmentID)
+                }
+            }
+        }
+        return ids
+    }
+
+    func loadMarkdown(_ markdown: String, attachmentsByID: [UUID: BlockAttachment]) {
+        guard let storage = textStorage else { return }
+        let built = NSMutableAttributedString()
+        let ns = markdown as NSString
+
+        if let regex = InlineAttachmentMarkdown.regex, ns.length > 0 {
+            let matches = regex.matches(in: markdown, range: NSRange(location: 0, length: ns.length))
+            var cursor = 0
+            for match in matches {
+                if match.range.location > cursor {
+                    let segment = ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+                    built.append(NSAttributedString(string: segment))
+                }
+                let fullToken = ns.substring(with: match.range)
+                let uuidStr = ns.substring(with: match.range(at: 2))
+                if let uuid = UUID(uuidString: uuidStr),
+                   let att = attachmentsByID[uuid],
+                   let nsImage = cachedImage(for: att) {
+                    let textAttachment = InlineImageTextAttachment(
+                        attachmentID: uuid,
+                        markdownToken: fullToken,
+                        image: nsImage
+                    )
+                    built.append(NSAttributedString(attachment: textAttachment))
+                } else {
+                    built.append(NSAttributedString(string: fullToken))
+                }
+                cursor = NSMaxRange(match.range)
+            }
+            if cursor < ns.length {
+                built.append(NSAttributedString(string: ns.substring(from: cursor)))
+            }
+        } else {
+            built.append(NSAttributedString(string: markdown))
+        }
+
+        storage.beginEditing()
+        storage.setAttributedString(built)
+        storage.endEditing()
+        restyleMarkdown()
+    }
+
+    func serializedMarkdown(in targetRange: NSRange? = nil) -> String {
+        guard let storage = textStorage else { return string }
+        let range = targetRange ?? NSRange(location: 0, length: storage.length)
+        guard range.length > 0, NSMaxRange(range) <= storage.length else { return "" }
+
+        let nsString = storage.string as NSString
+        var result = ""
+        var cursor = range.location
+
+        storage.enumerateAttribute(.attachment, in: range, options: []) { value, attrRange, _ in
+            if let inlineAttachment = value as? InlineImageTextAttachment {
+                if attrRange.location > cursor {
+                    result += nsString.substring(with: NSRange(location: cursor, length: attrRange.location - cursor))
+                }
+                for _ in 0..<attrRange.length {
+                    result += inlineAttachment.markdownToken
+                }
+                cursor = NSMaxRange(attrRange)
+            }
+        }
+
+        let end = NSMaxRange(range)
+        if cursor < end {
+            result += nsString.substring(with: NSRange(location: cursor, length: end - cursor))
+        }
+        return result
+    }
+
+    func markdownOffset(forDisplayOffset displayOffset: Int) -> Int {
+        guard let storage = textStorage else { return displayOffset }
+        let clamped = max(0, min(displayOffset, storage.length))
+        guard clamped > 0 else { return 0 }
+        let prefixRange = NSRange(location: 0, length: clamped)
+        var mdOffset = 0
+        var cursor = 0
+
+        storage.enumerateAttribute(.attachment, in: prefixRange, options: []) { value, range, _ in
+            if let inlineAttachment = value as? InlineImageTextAttachment {
+                if range.location > cursor {
+                    mdOffset += (range.location - cursor)
+                }
+                mdOffset += (inlineAttachment.markdownToken as NSString).length * range.length
+                cursor = NSMaxRange(range)
+            }
+        }
+        if cursor < clamped {
+            mdOffset += (clamped - cursor)
+        }
+        return mdOffset
+    }
+
+    func displayOffset(forMarkdownOffset targetMarkdownOffset: Int) -> Int {
+        guard let storage = textStorage, storage.length > 0 else { return 0 }
+        if targetMarkdownOffset <= 0 { return 0 }
+
+        var mdPos = 0
+        var displayPos = 0
+        var resolved: Int? = nil
+        let fullRange = NSRange(location: 0, length: storage.length)
+
+        storage.enumerateAttribute(.attachment, in: fullRange, options: []) { value, range, stop in
+            if range.location > displayPos {
+                let plainLen = range.location - displayPos
+                if targetMarkdownOffset <= mdPos + plainLen {
+                    resolved = displayPos + (targetMarkdownOffset - mdPos)
+                    stop.pointee = true
+                    return
+                }
+                mdPos += plainLen
+                displayPos = range.location
+            }
+
+            if let inlineAttachment = value as? InlineImageTextAttachment {
+                let tokenLen = (inlineAttachment.markdownToken as NSString).length * range.length
+                if targetMarkdownOffset <= mdPos + tokenLen {
+                    resolved = NSMaxRange(range)
+                    stop.pointee = true
+                    return
+                }
+                mdPos += tokenLen
+                displayPos = NSMaxRange(range)
+            } else {
+                let plainLen = range.length
+                if targetMarkdownOffset <= mdPos + plainLen {
+                    resolved = displayPos + (targetMarkdownOffset - mdPos)
+                    stop.pointee = true
+                    return
+                }
+                mdPos += plainLen
+                displayPos = NSMaxRange(range)
+            }
+        }
+
+        if let resolved {
+            return resolved
+        }
+        if displayPos < storage.length {
+            let remaining = storage.length - displayPos
+            if targetMarkdownOffset <= mdPos + remaining {
+                return displayPos + (targetMarkdownOffset - mdPos)
+            }
+        }
+        return storage.length
+    }
+
+    override func copy(_ sender: Any?) {
+        let sel = selectedRange()
+        guard sel.length > 0 else {
+            super.copy(sender)
+            return
+        }
+        let md = serializedMarkdown(in: sel)
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(md, forType: .string)
+    }
 
     override func paste(_ sender: Any?) {
         let pb = NSPasteboard.general
@@ -1009,12 +1539,29 @@ private final class LiveMarkdownNSTextView: NSTextView {
 
         guard fullLength > 0 else { return }
 
-        // 1. Reset base styling
-        storage.setAttributes([
+        // 1. Reset base text styling WITHOUT wiping `.attachment` attributes
+        let styleKeysToClear: [NSAttributedString.Key] = [
+            .backgroundColor,
+            .strikethroughStyle,
+            .strikethroughColor,
+            .underlineStyle,
+            .link
+        ]
+        for key in styleKeysToClear {
+            storage.removeAttribute(key, range: fullRange)
+        }
+        storage.addAttributes([
             .font: Self.baseFont,
             .foregroundColor: NSColor.labelColor,
             .paragraphStyle: Self.baseParagraphStyle
         ], range: fullRange)
+
+        // Apply clean vertical spacing around inline image attachments
+        storage.enumerateAttribute(.attachment, in: fullRange, options: []) { value, range, _ in
+            if value is InlineImageTextAttachment {
+                storage.addAttribute(.paragraphStyle, value: Self.imageParagraphStyle, range: range)
+            }
+        }
 
         let mutedColor = NSColor.tertiaryLabelColor
         let secondaryColor = NSColor.secondaryLabelColor
