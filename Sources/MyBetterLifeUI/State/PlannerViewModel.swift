@@ -204,6 +204,8 @@ public final class PlannerViewModel {
 
     public var pendingRecurrenceDecision: PendingRecurrenceDecision? = nil
     public var recurrencePickerTarget: DayOccurrence? = nil
+    /// Recurring series whose inherited template is open in the template editor sheet.
+    public var seriesTemplateEditorTarget: SeriesTemplateEditorTarget? = nil
 
     public init() {}
 
@@ -1571,7 +1573,7 @@ public final class PlannerViewModel {
         }
     }
 
-    private func deleteEntireSeriesWithUndo(_ series: RecurrenceSeries, in store: PlannerStore) {
+    func deleteEntireSeriesWithUndo(_ series: RecurrenceSeries, in store: PlannerStore) {
         let relatedBlocks = store.blocks.filter { $0.seriesID == series.id }
         var atts = store.attachments(forSeriesID: series.id)
         for b in relatedBlocks {
