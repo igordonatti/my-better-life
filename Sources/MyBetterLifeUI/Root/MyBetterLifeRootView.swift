@@ -30,8 +30,7 @@ public struct MyBetterLifeRootView: View {
     @State private var isDropSecondaryTargeted: Bool = false
     @State private var tearingOffTabRef: UnifiedEditorTabRef? = nil
     @State private var isTearOffThresholdReached: Bool = false
-    @State private var exportDocument: MarkdownFileDocument? = nil
-    @State private var exportFilename: String = "nota.md"
+    @State private var exportRequest: NoteExportRequest? = nil
     @State private var isExportPresented: Bool = false
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
@@ -268,11 +267,11 @@ public struct MyBetterLifeRootView: View {
         }
         .fileExporter(
             isPresented: $isExportPresented,
-            document: exportDocument,
-            contentType: .markdownDocument,
-            defaultFilename: exportFilename
+            document: exportRequest?.document,
+            contentType: exportRequest?.contentType ?? .pdf,
+            defaultFilename: exportRequest?.filename ?? "nota.pdf"
         ) { _ in
-            exportDocument = nil
+            exportRequest = nil
         }
     }
 
@@ -614,7 +613,7 @@ public struct MyBetterLifeRootView: View {
                         store: store,
                         item: item,
                         viewModel: viewModel,
-                        onExport: { triggerNoteExport(for: item) }
+                        onExport: { format in triggerNoteExport(for: item, format: format) }
                     )
                 }
             } else {
@@ -813,9 +812,8 @@ public struct MyBetterLifeRootView: View {
         }
     }
 
-    private func triggerNoteExport(for item: UnifiedNoteItem) {
-        exportDocument = MarkdownFileDocument(title: item.title, markdown: item.noteMarkdown)
-        exportFilename = MarkdownFileDocument.sanitizedFilename(from: item.title)
+    private func triggerNoteExport(for item: UnifiedNoteItem, format: NoteExportFormat) {
+        exportRequest = NoteExportRequest(item: item, store: store, format: format)
         isExportPresented = true
     }
     #endif
