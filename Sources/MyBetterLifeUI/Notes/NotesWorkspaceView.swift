@@ -424,58 +424,64 @@ public struct NotesWorkspaceView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
 
-            // Day filter toggle chip (synced with Mini-Calendário!)
-            HStack(spacing: 6) {
-                Button {
-                    viewModel.notesFilterByDay.toggle()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "calendar")
-                            .font(.caption2.weight(.semibold))
-                        if viewModel.notesFilterByDay {
-                            Text(AppTheme.shortDate(viewModel.selectedDate))
-                                .font(.caption.weight(.semibold))
-                            Image(systemName: "xmark")
-                                .font(.system(size: 9, weight: .bold))
-                        } else {
-                            Text(L10n.notesFilterByDay)
-                                .font(.caption.weight(.medium))
-                        }
-                    }
-                    .foregroundStyle(viewModel.notesFilterByDay ? .white : .secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(
-                        Capsule().fill(viewModel.notesFilterByDay ? Color.accentColor : AppTheme.secondarySurface)
-                    )
-                }
-                .buttonStyle(.interactiveCapsule(hoverFill: viewModel.notesFilterByDay ? AppTheme.prominentHoverOverlay : nil))
-                .help(viewModel.notesFilterByDay ? "Remover filtro por dia" : "Mostrar só notas do dia selecionado")
-
-                if viewModel.selectedCategoryFilterID != nil,
-                   let cat = store.category(for: viewModel.selectedCategoryFilterID) {
+            // Day filter toggle chip (synced with Mini-Calendário!) + active category chip
+            HorizontalScrollStrip {
+                HStack(spacing: 6) {
                     Button {
-                        viewModel.selectedCategoryFilterID = nil
+                        viewModel.notesFilterByDay.toggle()
                     } label: {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(Color(hex: cat.colorHex))
-                                .frame(width: 6, height: 6)
-                            Text(cat.name)
-                                .font(.caption.weight(.medium))
-                            Image(systemName: "xmark")
-                                .font(.system(size: 9, weight: .bold))
+                        HStack(spacing: 5) {
+                            Image(systemName: "calendar")
+                                .font(.caption2.weight(.semibold))
+                            if viewModel.notesFilterByDay {
+                                Text(AppTheme.shortDate(viewModel.selectedDate))
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 9, weight: .bold))
+                            } else {
+                                Text(L10n.notesFilterByDay)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                            }
                         }
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 8)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(viewModel.notesFilterByDay ? .white : .secondary)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(Color(hex: cat.colorHex).opacity(0.14), in: Capsule())
+                        .background(
+                            Capsule().fill(viewModel.notesFilterByDay ? Color.accentColor : AppTheme.secondarySurface)
+                        )
                     }
-                    .buttonStyle(.interactiveCapsule)
-                    .help("Remover filtro de categoria")
-                }
+                    .buttonStyle(.interactiveCapsule(hoverFill: viewModel.notesFilterByDay ? AppTheme.prominentHoverOverlay : nil))
+                    .help(viewModel.notesFilterByDay ? "Remover filtro por dia" : "Mostrar só notas do dia selecionado")
 
-                Spacer()
+                    if viewModel.selectedCategoryFilterID != nil,
+                       let cat = store.category(for: viewModel.selectedCategoryFilterID) {
+                        Button {
+                            viewModel.selectedCategoryFilterID = nil
+                        } label: {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(Color(hex: cat.colorHex))
+                                    .frame(width: 6, height: 6)
+                                Text(cat.name)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 9, weight: .bold))
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color(hex: cat.colorHex).opacity(0.14), in: Capsule())
+                        }
+                        .buttonStyle(.interactiveCapsule)
+                        .help("Remover filtro de categoria")
+                    }
+                }
+                .padding(.vertical, 1)
             }
         }
         .padding(.horizontal, 12)
@@ -1163,51 +1169,12 @@ public struct UnifiedNoteEditorView: View {
             }
 
             // Compact category chips
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    categoryChip(
-                        title: L10n.noCategory,
-                        symbol: "circle.dashed",
-                        color: .secondary,
-                        isSelected: item.category == nil
-                    ) {
-                        viewModel.updateUnifiedNoteCategory(nil, for: item, in: store)
-                    }
-
-                    ForEach(store.categories) { category in
-                        categoryChip(
-                            title: category.name,
-                            symbol: category.symbolName,
-                            color: Color(hex: category.colorHex),
-                            isSelected: item.category?.id == category.id
-                        ) {
-                            viewModel.updateUnifiedNoteCategory(category.id, for: item, in: store)
-                        }
-                    }
-                }
+            CategoryChipStrip(
+                categories: store.categories,
+                selectedCategoryID: item.category?.id
+            ) { categoryID in
+                viewModel.updateUnifiedNoteCategory(categoryID, for: item, in: store)
             }
         }
-    }
-
-    private func categoryChip(
-        title: String,
-        symbol: String,
-        color: Color,
-        isSelected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.system(size: 10, weight: .semibold))
-                Text(title)
-                    .font(.caption.weight(.medium))
-            }
-            .foregroundStyle(isSelected ? .white : color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(isSelected ? color : color.opacity(0.11)))
-        }
-        .buttonStyle(.interactiveCapsule(hoverFill: isSelected ? AppTheme.prominentHoverOverlay : nil))
     }
 }
