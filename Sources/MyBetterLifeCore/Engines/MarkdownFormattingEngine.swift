@@ -1,7 +1,7 @@
 import Foundation
 
 /// Pure, testable Markdown text-transformation engine used by note editor formatting
-/// shortcuts (`⌘B`/`⌃B`, `⌘I`/`⌃I`, `⌘⇧X`, `⌘\``, `⌘L`, `⌘⇧8`, `⌘⇧H`, `⌘⇧K`, `⌘↩`)
+/// shortcuts (`⌘B`/`⌃B`, `⌘I`/`⌃I`, `⌘⇧X`, `⌘\``, `⌘L`, `⌘⇧8`, `⌘⇧T`, `⌘⇧H`, `⌘⇧K`, `⌘↩`)
 /// and the Markdown formatting toolbar.
 public enum MarkdownFormatAction: Equatable, Sendable {
     case bold
@@ -12,6 +12,7 @@ public enum MarkdownFormatAction: Equatable, Sendable {
     case checklist
     case toggleChecklistCheck
     case bulletList
+    case toggleList
     case link
 }
 
@@ -59,6 +60,8 @@ public enum MarkdownFormattingEngine {
             return toggleChecklistState(in: ns, selection: safeSelection)
         case .bulletList:
             return toggleLinePrefix("- ", clearingPrefixes: ["- [ ] ", "- [x] ", "- [X] ", "* "], in: ns, selection: safeSelection)
+        case .toggleList:
+            return insertToggleList(in: ns, selection: safeSelection)
         case .link:
             return insertMarkdownLink(in: ns, selection: safeSelection)
         }
@@ -266,6 +269,61 @@ public enum MarkdownFormattingEngine {
 
         // Not a checklist yet -> convert current line to `- [ ] `
         return toggleLinePrefix("- [ ] ", clearingPrefixes: ["- ", "* "], in: ns, selection: selection)
+    }
+
+    // MARK: - Collapsible Toggle List (<details><summary>)
+
+    private static func insertToggleList(
+        in ns: NSString,
+        selection: NSRange
+    ) -> MarkdownEditResult {
+        let needsLeadingNewline = selection.location > 0 &&
+            ns.substring(with: NSRange(location: selection.location - 1, length: 1)) != "\n"
+        let leading = needsLeadingNewline ? "\n" : ""
+
+        if selection.length == 0 {
+            let placeholderTitle = "Título"
+            let prefix = "\(leading)<details>\n<summary>"
+            let replacement = "\(prefix)\(placeholderTitle)</summary>\n\n- \n</details>"
+            let titleLoc = selection.location + (prefix as NSString).length
+            return MarkdownEditResult(
+                replaceRange: selection,
+                replacement: replacement,
+                newSelection: NSRange(location: titleLoc, length: (placeholderTitle as NSString).length)
+            )
+        }
+
+        let rawSelected = ns.substring(with: selection)
+        let hadTrailingNewline = rawSelected.hasSuffix("\n")
+        let cleanSelected = hadTrailingNewline ? String(rawSelected.dropLast()) : rawSelected
+        let trailing = hadTrailingNewline ? "\n" : ""
+        let lines = cleanSelected.components(separatedBy: "\n")
+
+        let summaryTitle: String
+        let bodyContent: String
+        if lines.count > 1 {
+            let first = lines[0].trimmingCharacters(in: .whitespaces)
+            let rest = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .newlines)
+            if !first.isEmpty && !rest.isEmpty {
+                summaryTitle = first
+                bodyContent = rest
+            } else {
+                summaryTitle = "Seção"
+                bodyContent = cleanSelected
+            }
+        } else {
+            summaryTitle = "Seção"
+            bodyContent = cleanSelected
+        }
+
+        let prefix = "\(leading)<details>\n<summary>"
+        let replacement = "\(prefix)\(summaryTitle)</summary>\n\n\(bodyContent)\n</details>\(trailing)"
+        let titleLoc = selection.location + (prefix as NSString).length
+        return MarkdownEditResult(
+            replaceRange: selection,
+            replacement: replacement,
+            newSelection: NSRange(location: titleLoc, length: (summaryTitle as NSString).length)
+        )
     }
 
     // MARK: - Link

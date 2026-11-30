@@ -34,6 +34,7 @@ public struct RichNoteEditorView: View {
     @State private var expandedAttachment: BlockAttachment? = nil
     @State private var pendingFormatCommand: PendingMarkdownFormat? = nil
     @State private var cursorState = EditorCursorState()
+    @State private var expandedTogglesByScope: [String: Set<Int>] = [:]
 
     public init(
         markdown: Binding<String>,
@@ -199,6 +200,9 @@ public struct RichNoteEditorView: View {
                     toolbarButton(systemImage: "list.bullet", help: "Lista (⌘⇧8)") {
                         triggerFormat(.bulletList)
                     }
+                    toolbarButton(systemImage: "chevron.right.square", help: "\(L10n.insertToggleList) (⌘⇧T)") {
+                        triggerFormat(.toggleList)
+                    }
 
                     Rectangle()
                         .fill(AppTheme.hairline.opacity(0.75))
@@ -225,9 +229,15 @@ public struct RichNoteEditorView: View {
                     }
 
                     toolbarButton(systemImage: "doc.on.clipboard", help: "Colar imagem do clipboard") {
+                        #if os(macOS)
+                        if let imgData = LiveMarkdownNSTextView.extractImageData(from: NSPasteboard.general) {
+                            attachImageAtCursor(imgData, fileName: "colado-\(Int(Date().timeIntervalSince1970)).png")
+                        }
+                        #else
                         if let pngData = PlatformHelpers.pngDataFromClipboard() {
                             attachImageAtCursor(pngData, fileName: "colado-\(Int(Date().timeIntervalSince1970)).png")
                         }
+                        #endif
                     }
 
                     toolbarButton(systemImage: "point.3.connected.trianglepath.dotted", help: "Citar ou criar subnota ([[ ou @)") {
@@ -345,12 +355,42 @@ public struct RichNoteEditorView: View {
 
     // MARK: - Formatted Markdown Reader View
 
+    private var toggleScopeKey: String {
+        excludingNoteID?.uuidString ?? "current-block"
+    }
+
+    private func isToggleExpanded(_ id: Int) -> Bool {
+        expandedTogglesByScope[toggleScopeKey]?.contains(id) ?? false
+    }
+
+    private func toggleDisclosure(_ id: Int) {
+        var set = expandedTogglesByScope[toggleScopeKey] ?? []
+        if set.contains(id) {
+            set.remove(id)
+        } else {
+            set.insert(id)
+        }
+        expandedTogglesByScope[toggleScopeKey] = set
+    }
+
+    private func collectRenderedAttachmentIDs(in lines: [RichNoteLine]) -> Set<UUID> {
+        var ids = Set<UUID>()
+        for line in lines {
+            switch line {
+            case .image(_, let id, _):
+                ids.insert(id)
+            case .toggleList(_, _, let bodyLines):
+                ids.formUnion(collectRenderedAttachmentIDs(in: bodyLines))
+            default:
+                break
+            }
+        }
+        return ids
+    }
+
     private var formattedMarkdownView: some View {
         let lines = RichNoteDocument.parseLines(from: markdown)
-        let renderedAttachmentIDs = Set(lines.compactMap { line -> UUID? in
-            if case .image(_, let id, _) = line { return id }
-            return nil
-        })
+        let renderedAttachmentIDs = collectRenderedAttachmentIDs(in: lines)
         let orphanAttachments = attachments.filter { !renderedAttachmentIDs.contains($0.id) }
 
         return VStack(alignment: .leading, spacing: 8) {
@@ -433,12 +473,124 @@ public struct RichNoteEditorView: View {
                 formattedAttachmentView(attachment, caption: caption)
             }
 
+        case .toggleList(let id, let summary, let bodyLines):
+            formattedToggleListView(id: id, summary: summary, bodyLines: bodyLines)
+
         case .paragraph(_, let text):
             formattedInlineText(text)
                 .font(.system(size: 14))
                 .foregroundStyle(.primary)
                 .lineSpacing(4)
                 .textSelection(.enabled)
+        }
+    }
+
+    private func toggleBadgeText(for bodyLines: [RichNoteLine]) -> String? {
+        var checklistDone = 0
+        var checklistTotal = 0
+        var contentCount = 0
+
+        func walk(_ lines: [RichNoteLine]) {
+            for item in lines {
+                switch item {
+                case .checklist(_, let checked, _):
+                    checklistTotal += 1
+                    if checked { checklistDone += 1 }
+                    contentCount += 1
+                case .toggleList(_, _, let nested):
+                    contentCount += 1
+                    walk(nested)
+                case .empty:
+                    break
+                default:
+                    contentCount += 1
+                }
+            }
+        }
+        walk(bodyLines)
+
+        if checklistTotal > 0 {
+            return "\(checklistDone)/\(checklistTotal)"
+        }
+        if contentCount > 0 {
+            return "\(contentCount) \(contentCount == 1 ? "item" : "itens")"
+        }
+        return nil
+    }
+
+    private func formattedToggleListView(id: Int, summary: String, bodyLines: [RichNoteLine]) -> some View {
+        let expanded = isToggleExpanded(id)
+        let badge = toggleBadgeText(for: bodyLines)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+                    toggleDisclosure(id)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(accentColor)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .frame(width: 14, height: 14)
+
+                    formattedInlineText(summary.isEmpty ? "Detalhes" : summary)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.leading)
+
+                    Spacer(minLength: 6)
+
+                    if !expanded, let badge {
+                        Text(badge)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(AppTheme.secondarySurface))
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if expanded {
+                HStack(alignment: .top, spacing: 10) {
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(accentColor.opacity(0.35))
+                        .frame(width: 2)
+                        .padding(.vertical, 2)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        if bodyLines.isEmpty {
+                            Text("Lista vazia")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        } else {
+                            ForEach(bodyLines) { child in
+                                AnyView(formattedLineView(child))
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.leading, 15)
+                .padding(.trailing, 10)
+                .padding(.bottom, 10)
+                .padding(.top, 2)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(AppTheme.secondarySurface.opacity(0.45))
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(AppTheme.hairline.opacity(0.55), lineWidth: 0.75)
         }
     }
 
@@ -885,7 +1037,11 @@ private final class InlineImageAttachmentCell: NSTextAttachmentCell {
     }
 }
 
-private final class InlineImageTextAttachment: NSTextAttachment {
+private protocol MarkdownTokenAttachment: AnyObject {
+    var markdownToken: String { get }
+}
+
+private final class InlineImageTextAttachment: NSTextAttachment, MarkdownTokenAttachment {
     let attachmentID: UUID
     let markdownToken: String
 
@@ -895,6 +1051,137 @@ private final class InlineImageTextAttachment: NSTextAttachment {
         self.markdownToken = markdownToken
         super.init(data: nil, ofType: nil)
         let cell = InlineImageAttachmentCell(inlineImage: image)
+        cell.attachment = self
+        self.attachmentCell = cell
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+private final class CollapsedToggleAttachmentCell: NSTextAttachmentCell {
+    private let summaryText: String
+    private let itemCount: Int
+    private let accentColor: NSColor
+
+    @MainActor
+    init(summaryText: String, itemCount: Int, accentColor: NSColor) {
+        self.summaryText = summaryText.isEmpty ? "Detalhes" : summaryText
+        self.itemCount = itemCount
+        self.accentColor = accentColor
+        super.init(textCell: "")
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
+        NSGraphicsContext.saveGraphicsState()
+        let rect = cellFrame.insetBy(dx: 0.5, dy: 1.5)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7)
+
+        NSColor.quaternaryLabelColor.withAlphaComponent(0.18).setFill()
+        path.fill()
+        NSColor.separatorColor.withAlphaComponent(0.45).setStroke()
+        path.lineWidth = 0.75
+        path.stroke()
+
+        // Draw crisp right-pointing triangle indicator `▸`
+        let chevronAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: accentColor
+        ]
+        let chevron = NSAttributedString(string: "▸", attributes: chevronAttrs)
+        let chevronSize = chevron.size()
+        let chevronPoint = NSPoint(
+            x: rect.minX + 10,
+            y: rect.midY - chevronSize.height / 2 - 0.5
+        )
+        chevron.draw(at: chevronPoint)
+
+        // Optional item count badge on the right
+        var rightEdge = rect.maxX - 10
+        if itemCount > 0 {
+            let badgeText = "\(itemCount) \(itemCount == 1 ? "item" : "itens")"
+            let badgeAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+                .foregroundColor: NSColor.secondaryLabelColor
+            ]
+            let badge = NSAttributedString(string: badgeText, attributes: badgeAttrs)
+            let badgeSize = badge.size()
+            let pillWidth = badgeSize.width + 12
+            let pillHeight = badgeSize.height + 4
+            let pillRect = NSRect(
+                x: rightEdge - pillWidth,
+                y: rect.midY - pillHeight / 2,
+                width: pillWidth,
+                height: pillHeight
+            )
+            let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: pillHeight / 2, yRadius: pillHeight / 2)
+            NSColor.quaternaryLabelColor.withAlphaComponent(0.25).setFill()
+            pillPath.fill()
+            badge.draw(at: NSPoint(x: pillRect.minX + 6, y: pillRect.midY - badgeSize.height / 2))
+            rightEdge = pillRect.minX - 8
+        }
+
+        // Draw summary title
+        let titleStyle = NSMutableParagraphStyle()
+        titleStyle.lineBreakMode = .byTruncatingTail
+        let titleAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13.5, weight: .semibold),
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: titleStyle
+        ]
+        let title = NSAttributedString(string: summaryText, attributes: titleAttrs)
+        let titleHeight = title.size().height
+        let titleX = chevronPoint.x + chevronSize.width + 8
+        let titleRect = NSRect(
+            x: titleX,
+            y: rect.midY - titleHeight / 2,
+            width: max(24, rightEdge - titleX),
+            height: titleHeight
+        )
+        title.draw(in: titleRect)
+
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    override func cellFrame(
+        for textContainer: NSTextContainer,
+        proposedLineFragment lineFrag: NSRect,
+        glyphPosition position: NSPoint,
+        characterIndex charIndex: Int
+    ) -> NSRect {
+        let padding = textContainer.lineFragmentPadding * 2
+        let availableWidth = max(160, textContainer.size.width - padding - 4)
+        return NSRect(x: 0, y: -7, width: availableWidth, height: 30)
+    }
+}
+
+private final class CollapsedToggleTextAttachment: NSTextAttachment, MarkdownTokenAttachment {
+    let rawMarkdown: String
+    let summaryText: String
+    let itemCount: Int
+    let toggleKey: String
+
+    var markdownToken: String { rawMarkdown }
+
+    @MainActor
+    init(rawMarkdown: String, summaryText: String, itemCount: Int, toggleKey: String, accentColor: NSColor) {
+        self.rawMarkdown = rawMarkdown
+        self.summaryText = summaryText
+        self.itemCount = itemCount
+        self.toggleKey = toggleKey
+        super.init(data: nil, ofType: nil)
+        let cell = CollapsedToggleAttachmentCell(
+            summaryText: summaryText,
+            itemCount: itemCount,
+            accentColor: accentColor
+        )
         cell.attachment = self
         self.attachmentCell = cell
     }
@@ -1010,7 +1297,7 @@ private struct LiveMarkdownMacTextView: NSViewRepresentable {
 
         let currentSerialized = textView.serializedMarkdown()
         let expectedRenderedIDs = textView.resolvableAttachmentIDs(in: text, attachmentsByID: attachmentsMap)
-        let actualRenderedIDs = textView.renderedAttachmentIDs()
+        let actualRenderedIDs = textView.renderedAttachmentIDs(attachmentsByID: attachmentsMap)
         let needsReload = (currentSerialized != text) || (expectedRenderedIDs != actualRenderedIDs)
 
         if needsReload {
@@ -1088,6 +1375,13 @@ private struct LiveMarkdownMacTextView: NSViewRepresentable {
             in cellFrame: NSRect,
             at charIndex: Int
         ) {
+            if let collapsedToggle = cell.attachment as? CollapsedToggleTextAttachment,
+               let liveTextView = textView as? LiveMarkdownNSTextView {
+                isProgrammaticUpdate = true
+                liveTextView.expandToggle(at: charIndex, attachment: collapsedToggle)
+                isProgrammaticUpdate = false
+                return
+            }
             if let inlineAttachment = cell.attachment as? InlineImageTextAttachment,
                let blockAttachment = parent.attachments.first(where: { $0.id == inlineAttachment.attachmentID }) {
                 parent.onTapAttachment(blockAttachment)
@@ -1112,6 +1406,9 @@ private final class LiveMarkdownNSTextView: NSTextView {
     var onOpenURL: ((URL) -> Void)?
     var accentNSColor: NSColor = .controlAccentColor
     private var imageCache: [UUID: NSImage] = [:]
+    private var lastAttachmentsByID: [UUID: BlockAttachment] = [:]
+    private var collapsedToggleKeys: Set<String> = []
+    private var expandedToggleIndicators: [(hitRange: NSRange, block: MarkdownToggleBlockRange)] = []
 
     private static let baseFont = NSFont.systemFont(ofSize: 14, weight: .regular)
     private static let boldFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
@@ -1122,11 +1419,29 @@ private final class LiveMarkdownNSTextView: NSTextView {
     private static let h1Font = NSFont.systemFont(ofSize: 20, weight: .bold)
     private static let h2Font = NSFont.systemFont(ofSize: 16.5, weight: .semibold)
     private static let h3Font = NSFont.systemFont(ofSize: 14.5, weight: .semibold)
+    private static let toggleTagFont = NSFont.systemFont(ofSize: 9.5, weight: .regular)
+    private static let hiddenSummaryTagFont = NSFont.systemFont(ofSize: 3.0, weight: .regular)
 
     private static let baseParagraphStyle: NSParagraphStyle = {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 4.5
         style.paragraphSpacing = 4
+        return style
+    }()
+
+    private static let toggleTagParagraphStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 1
+        style.paragraphSpacing = 1
+        return style
+    }()
+
+    private static let toggleBodyParagraphStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 4.5
+        style.paragraphSpacing = 4
+        style.firstLineHeadIndent = 16
+        style.headIndent = 16
         return style
     }()
 
@@ -1137,6 +1452,10 @@ private final class LiveMarkdownNSTextView: NSTextView {
         style.paragraphSpacing = 6
         return style
     }()
+
+    private static func toggleKey(for rawMarkdown: String) -> String {
+        rawMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     // MARK: - Inline Image Attachment Serialization & Loading
 
@@ -1171,7 +1490,7 @@ private final class LiveMarkdownNSTextView: NSTextView {
         return result
     }
 
-    func renderedAttachmentIDs() -> [UUID] {
+    func renderedAttachmentIDs(attachmentsByID: [UUID: BlockAttachment]) -> [UUID] {
         guard let storage = textStorage, storage.length > 0 else { return [] }
         var ids: [UUID] = []
         let fullRange = NSRange(location: 0, length: storage.length)
@@ -1180,13 +1499,20 @@ private final class LiveMarkdownNSTextView: NSTextView {
                 for _ in 0..<range.length {
                     ids.append(inline.attachmentID)
                 }
+            } else if let collapsed = value as? CollapsedToggleTextAttachment {
+                let nestedIDs = resolvableAttachmentIDs(in: collapsed.rawMarkdown, attachmentsByID: attachmentsByID)
+                for _ in 0..<range.length {
+                    ids.append(contentsOf: nestedIDs)
+                }
             }
         }
         return ids
     }
 
-    func loadMarkdown(_ markdown: String, attachmentsByID: [UUID: BlockAttachment]) {
-        guard let storage = textStorage else { return }
+    private func buildInlineImageAttributedString(
+        from markdown: String,
+        attachmentsByID: [UUID: BlockAttachment]
+    ) -> NSMutableAttributedString {
         let built = NSMutableAttributedString()
         let ns = markdown as NSString
 
@@ -1220,11 +1546,95 @@ private final class LiveMarkdownNSTextView: NSTextView {
         } else {
             built.append(NSAttributedString(string: markdown))
         }
+        return built
+    }
+
+    func loadMarkdown(_ markdown: String, attachmentsByID: [UUID: BlockAttachment]) {
+        guard let storage = textStorage else { return }
+        lastAttachmentsByID = attachmentsByID
+
+        let built = NSMutableAttributedString()
+        let ns = markdown as NSString
+        let toggleBlocks = RichNoteDocument.findToggleBlockRanges(in: markdown)
+
+        if !toggleBlocks.isEmpty && !collapsedToggleKeys.isEmpty {
+            var cursor = 0
+            for block in toggleBlocks {
+                let rawBlock = ns.substring(with: block.fullRange)
+                let key = Self.toggleKey(for: rawBlock)
+                if collapsedToggleKeys.contains(key) {
+                    if block.fullRange.location > cursor {
+                        let segment = ns.substring(with: NSRange(location: cursor, length: block.fullRange.location - cursor))
+                        built.append(buildInlineImageAttributedString(from: segment, attachmentsByID: attachmentsByID))
+                    }
+                    let collapsedAttachment = CollapsedToggleTextAttachment(
+                        rawMarkdown: rawBlock,
+                        summaryText: block.summaryText,
+                        itemCount: block.bodyItemCount,
+                        toggleKey: key,
+                        accentColor: accentNSColor
+                    )
+                    built.append(NSAttributedString(attachment: collapsedAttachment))
+                    cursor = NSMaxRange(block.fullRange)
+                }
+            }
+            if cursor < ns.length {
+                let tail = ns.substring(from: cursor)
+                built.append(buildInlineImageAttributedString(from: tail, attachmentsByID: attachmentsByID))
+            }
+        } else {
+            built.append(buildInlineImageAttributedString(from: markdown, attachmentsByID: attachmentsByID))
+        }
 
         storage.beginEditing()
         storage.setAttributedString(built)
         storage.endEditing()
         restyleMarkdown()
+    }
+
+    func collapseToggle(block: MarkdownToggleBlockRange) {
+        guard let storage = textStorage,
+              NSMaxRange(block.fullRange) <= storage.length else { return }
+        let rawBlock = serializedMarkdown(in: block.fullRange)
+        let key = Self.toggleKey(for: rawBlock)
+        collapsedToggleKeys.insert(key)
+
+        let attachment = CollapsedToggleTextAttachment(
+            rawMarkdown: rawBlock,
+            summaryText: block.summaryText,
+            itemCount: block.bodyItemCount,
+            toggleKey: key,
+            accentColor: accentNSColor
+        )
+        let replacement = NSAttributedString(attachment: attachment)
+
+        storage.beginEditing()
+        storage.replaceCharacters(in: block.fullRange, with: replacement)
+        storage.endEditing()
+        restyleMarkdown()
+        let cursorAfter = min(block.fullRange.location + 1, storage.length)
+        setSelectedRange(NSRange(location: cursorAfter, length: 0))
+        needsDisplay = true
+    }
+
+    func expandToggle(at charIndex: Int, attachment: CollapsedToggleTextAttachment) {
+        guard let storage = textStorage,
+              charIndex >= 0,
+              charIndex < storage.length else { return }
+        collapsedToggleKeys.remove(attachment.toggleKey)
+
+        let expanded = buildInlineImageAttributedString(
+            from: attachment.rawMarkdown,
+            attachmentsByID: lastAttachmentsByID
+        )
+        storage.beginEditing()
+        storage.replaceCharacters(in: NSRange(location: charIndex, length: 1), with: expanded)
+        storage.endEditing()
+        restyleMarkdown()
+
+        let cursorLocation = min(charIndex + expanded.length, storage.length)
+        setSelectedRange(NSRange(location: cursorLocation, length: 0))
+        needsDisplay = true
     }
 
     func serializedMarkdown(in targetRange: NSRange? = nil) -> String {
@@ -1237,12 +1647,12 @@ private final class LiveMarkdownNSTextView: NSTextView {
         var cursor = range.location
 
         storage.enumerateAttribute(.attachment, in: range, options: []) { value, attrRange, _ in
-            if let inlineAttachment = value as? InlineImageTextAttachment {
+            if let tokenAttachment = value as? MarkdownTokenAttachment {
                 if attrRange.location > cursor {
                     result += nsString.substring(with: NSRange(location: cursor, length: attrRange.location - cursor))
                 }
                 for _ in 0..<attrRange.length {
-                    result += inlineAttachment.markdownToken
+                    result += tokenAttachment.markdownToken
                 }
                 cursor = NSMaxRange(attrRange)
             }
@@ -1264,11 +1674,11 @@ private final class LiveMarkdownNSTextView: NSTextView {
         var cursor = 0
 
         storage.enumerateAttribute(.attachment, in: prefixRange, options: []) { value, range, _ in
-            if let inlineAttachment = value as? InlineImageTextAttachment {
+            if let tokenAttachment = value as? MarkdownTokenAttachment {
                 if range.location > cursor {
                     mdOffset += (range.location - cursor)
                 }
-                mdOffset += (inlineAttachment.markdownToken as NSString).length * range.length
+                mdOffset += (tokenAttachment.markdownToken as NSString).length * range.length
                 cursor = NSMaxRange(range)
             }
         }
@@ -1299,8 +1709,8 @@ private final class LiveMarkdownNSTextView: NSTextView {
                 displayPos = range.location
             }
 
-            if let inlineAttachment = value as? InlineImageTextAttachment {
-                let tokenLen = (inlineAttachment.markdownToken as NSString).length * range.length
+            if let tokenAttachment = value as? MarkdownTokenAttachment {
+                let tokenLen = (tokenAttachment.markdownToken as NSString).length * range.length
                 if targetMarkdownOffset <= mdPos + tokenLen {
                     resolved = NSMaxRange(range)
                     stop.pointee = true
@@ -1344,25 +1754,96 @@ private final class LiveMarkdownNSTextView: NSTextView {
         pb.setString(md, forType: .string)
     }
 
+    /// Extracts image data from an `NSPasteboard`, prioritizing real images (from Chrome, Safari,
+    /// Slack, Preview, Screenshots, and Finder image files) even when `.string` also contains a URL/filename.
+    static func extractImageData(from pb: NSPasteboard) -> Data? {
+        // 1. Check if pasteboard holds local file URLs (e.g., copying an image file in Finder)
+        let fileURLs = (pb.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL]) ?? []
+
+        if !fileURLs.isEmpty {
+            for url in fileURLs where RichNoteDocument.isSupportedImageFileURL(url) {
+                guard FileManager.default.fileExists(atPath: url.path),
+                      let rawData = try? Data(contentsOf: url),
+                      !rawData.isEmpty,
+                      NSImage(data: rawData) != nil else {
+                    continue
+                }
+                let ext = url.pathExtension.lowercased()
+                if ext == "png" || ext == "jpg" || ext == "jpeg" {
+                    return rawData
+                }
+                if let rep = NSBitmapImageRep(data: rawData),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    return png
+                }
+                if let img = NSImage(data: rawData),
+                   let tiff = img.tiffRepresentation,
+                   let rep = NSBitmapImageRep(data: tiff),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    return png
+                }
+            }
+            // If Finder copied a non-image file (e.g., .txt/.pdf), only accept explicit PNG data,
+            // never a Finder file-icon TIFF.
+            if let png = pb.data(forType: .png), !png.isEmpty {
+                return png
+            }
+            return nil
+        }
+
+        // 2. Direct PNG data on pasteboard (Screenshots, Slack, Figma, browsers)
+        if let png = pb.data(forType: .png), !png.isEmpty {
+            return png
+        }
+
+        // 3. Direct TIFF or any UTType.image pasteboard representation (Chrome, Safari, Preview, etc.)
+        if let types = pb.types {
+            for type in types {
+                let isImageType = (type == .tiff) || (UTType(type.rawValue)?.conforms(to: .image) == true)
+                guard isImageType, let data = pb.data(forType: type), !data.isEmpty else { continue }
+                if let rep = NSBitmapImageRep(data: data),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    return png
+                }
+                if let image = NSImage(data: data),
+                   let tiff = image.tiffRepresentation,
+                   let rep = NSBitmapImageRep(data: tiff),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    return png
+                }
+            }
+        }
+
+        return nil
+    }
+
     override func paste(_ sender: Any?) {
         let pb = NSPasteboard.general
-        // Paste image directly if clipboard has an image and no text
-        if let image = NSImage(pasteboard: pb),
-           pb.string(forType: .string) == nil,
-           let tiff = image.tiffRepresentation,
-           let rep = NSBitmapImageRep(data: tiff),
-           let png = rep.representation(using: .png, properties: [:]) {
-            onPasteImage?(png)
+        // Prioritize direct image paste from any source (Chrome, Safari, Slack, Finder, Preview, Screenshots)
+        if let imageData = Self.extractImageData(from: pb) {
+            onPasteImage?(imageData)
             return
         }
-        // Always paste plain text so Markdown remains clean
+        // Otherwise paste plain text so Markdown remains clean
         pasteAsPlainText(sender)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if window?.firstResponder === self, let action = formattingAction(for: event) {
-            applyFormat(action)
-            return true
+        if window?.firstResponder === self {
+            let mods = event.modifierFlags.intersection([.command, .control, .shift, .option])
+            let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            // ⌘⇧V: explicit Paste as Plain Text (bypasses image paste priority)
+            if mods == [.command, .shift] && chars == "v" {
+                pasteAsPlainText(nil)
+                return true
+            }
+            if let action = formattingAction(for: event) {
+                applyFormat(action)
+                return true
+            }
         }
         return super.performKeyEquivalent(with: event)
     }
@@ -1415,6 +1896,8 @@ private final class LiveMarkdownNSTextView: NSTextView {
                 return .checklist
             case "8", "*":
                 return .bulletList
+            case "t":
+                return .toggleList
             case "h":
                 return .heading(level: nil)
             case "k":
@@ -1486,9 +1969,64 @@ private final class LiveMarkdownNSTextView: NSTextView {
         super.insertNewline(sender)
     }
 
+    private func indicatorRect(for charRange: NSRange) -> NSRect? {
+        guard let lm = layoutManager,
+              let tc = textContainer,
+              let storage = textStorage,
+              NSMaxRange(charRange) <= storage.length else { return nil }
+        let glyphRange = lm.glyphRange(forCharacterRange: charRange, actualCharacterRange: nil)
+        guard glyphRange.length > 0 else { return nil }
+        var rect = lm.boundingRect(forGlyphRange: glyphRange, in: tc)
+        rect.origin.x += textContainerOrigin.x
+        rect.origin.y += textContainerOrigin.y
+        return rect
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard !expandedToggleIndicators.isEmpty else { return }
+
+        let chevronAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: accentNSColor
+        ]
+        let chevron = NSAttributedString(string: "▾", attributes: chevronAttrs)
+        let chevronSize = chevron.size()
+
+        for indicator in expandedToggleIndicators {
+            guard let rect = indicatorRect(for: indicator.hitRange) else { continue }
+            let drawRect = NSRect(
+                x: rect.minX,
+                y: rect.midY - chevronSize.height / 2,
+                width: max(rect.width, chevronSize.width + 4),
+                height: chevronSize.height
+            )
+            if drawRect.intersects(dirtyRect) {
+                chevron.draw(at: NSPoint(x: rect.minX + 1, y: rect.midY - chevronSize.height / 2 - 0.5))
+            }
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
-        // Allow clicking directly on `[ ]` or `[x]` to toggle a checklist item inline!
         let point = convert(event.locationInWindow, from: nil)
+
+        // 1. Click on `▾` indicator of an expanded `<details><summary>` toggle -> collapse cleanly
+        for indicator in expandedToggleIndicators {
+            if let rect = indicatorRect(for: indicator.hitRange) {
+                let hitBox = NSRect(
+                    x: max(0, rect.minX - 6),
+                    y: rect.minY - 4,
+                    width: max(rect.width, 18) + 10,
+                    height: max(rect.height, 18) + 8
+                )
+                if hitBox.contains(point) {
+                    collapseToggle(block: indicator.block)
+                    return
+                }
+            }
+        }
+
+        // 2. Allow clicking directly on `[ ]` or `[x]` to toggle a checklist item inline!
         let charIndex = characterIndexForInsertion(at: point)
         let nsText = string as NSString
 
@@ -1537,7 +2075,10 @@ private final class LiveMarkdownNSTextView: NSTextView {
             ]
         }
 
-        guard fullLength > 0 else { return }
+        guard fullLength > 0 else {
+            expandedToggleIndicators = []
+            return
+        }
 
         // 1. Reset base text styling WITHOUT wiping `.attachment` attributes
         let styleKeysToClear: [NSAttributedString.Key] = [
@@ -1699,6 +2240,63 @@ private final class LiveMarkdownNSTextView: NSTextView {
             }
             storage.addAttribute(.foregroundColor, value: mutedColor, range: match.range(at: 3))
         }
+
+        // 9. Collapsible Toggle Lists: <details><summary>...</summary>...</details>
+        expandedToggleIndicators = []
+        let toggleBlocks = RichNoteDocument.findToggleBlockRanges(in: fullText)
+        let dimTagColor = NSColor.tertiaryLabelColor.withAlphaComponent(0.42)
+        let closeSummaryColor = NSColor.tertiaryLabelColor.withAlphaComponent(0.32)
+
+        for block in toggleBlocks {
+            guard NSMaxRange(block.fullRange) <= fullLength else { continue }
+
+            storage.addAttributes([
+                .font: Self.toggleTagFont,
+                .foregroundColor: dimTagColor,
+                .paragraphStyle: Self.toggleTagParagraphStyle
+            ], range: block.openDetailsRange)
+
+            storage.addAttributes([
+                .font: Self.toggleTagFont,
+                .foregroundColor: dimTagColor,
+                .paragraphStyle: Self.toggleTagParagraphStyle
+            ], range: block.closeDetailsRange)
+
+            if let openSummary = block.summaryOpenTagRange {
+                storage.addAttributes([
+                    .font: Self.hiddenSummaryTagFont,
+                    .foregroundColor: NSColor.clear
+                ], range: openSummary)
+                expandedToggleIndicators.append((hitRange: openSummary, block: block))
+            } else {
+                expandedToggleIndicators.append((hitRange: block.openDetailsRange, block: block))
+            }
+
+            if let textRange = block.summaryTextRange, textRange.length > 0 {
+                storage.addAttributes([
+                    .font: Self.boldFont,
+                    .foregroundColor: NSColor.labelColor
+                ], range: textRange)
+            }
+
+            if let closeSummary = block.summaryCloseTagRange {
+                storage.addAttributes([
+                    .font: Self.toggleTagFont,
+                    .foregroundColor: closeSummaryColor
+                ], range: closeSummary)
+            }
+
+            if block.bodyRange.length > 0 {
+                storage.addAttribute(.paragraphStyle, value: Self.toggleBodyParagraphStyle, range: block.bodyRange)
+                // Keep inline images using their own image paragraph style
+                storage.enumerateAttribute(.attachment, in: block.bodyRange, options: []) { value, range, _ in
+                    if value is InlineImageTextAttachment {
+                        storage.addAttribute(.paragraphStyle, value: Self.imageParagraphStyle, range: range)
+                    }
+                }
+            }
+        }
+        needsDisplay = true
     }
 
     private func applyRegex(

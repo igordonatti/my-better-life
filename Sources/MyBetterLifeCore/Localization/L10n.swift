@@ -103,6 +103,7 @@ public enum L10n {
     public static let insertBold = String(localized: "note.toolbar.bold", defaultValue: "Negrito")
     public static let insertItalic = String(localized: "note.toolbar.italic", defaultValue: "Itálico")
     public static let insertChecklist = String(localized: "note.toolbar.checklist", defaultValue: "Checklist")
+    public static let insertToggleList = String(localized: "note.toolbar.toggle_list", defaultValue: "Lista abre/fecha")
     public static let insertLink = String(localized: "note.toolbar.link", defaultValue: "Link")
     public static let insertImage = String(localized: "note.toolbar.image", defaultValue: "Imagem")
     public static let linkURLPlaceholder = String(localized: "note.link.url", defaultValue: "https://exemplo.com")
