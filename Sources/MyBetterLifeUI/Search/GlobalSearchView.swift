@@ -48,7 +48,7 @@ public struct GlobalSearchView: View {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.interactiveIcon)
                         .help("Limpar busca")
                     }
                 }
@@ -118,7 +118,7 @@ public struct GlobalSearchView: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.interactive(cornerRadius: 6))
                     }
                     .listStyle(.plain)
                 }

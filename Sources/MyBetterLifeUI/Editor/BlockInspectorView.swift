@@ -126,7 +126,7 @@ public struct BlockInspectorView: View {
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(occurrence.isCompleted ? accentColor : .secondary)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveIcon)
             .help(occurrence.isCompleted ? "Desmarcar conclusão" : L10n.markCompleted)
 
             TextField(L10n.titlePlaceholder, text: $titleDraft)
@@ -163,9 +163,11 @@ public struct BlockInspectorView: View {
                     Image(systemName: isFocusingThis ? "timer.circle.fill" : "timer")
                         .font(.subheadline)
                         .foregroundStyle(isFocusingThis ? accentColor : .secondary)
+                        .frame(width: 24, height: 24)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
+                .interactiveHover(cornerRadius: 6)
                 .help(L10n.startFocus)
             }
 
@@ -186,9 +188,11 @@ public struct BlockInspectorView: View {
                     Image(systemName: currentReminder == .none ? "bell.slash" : "bell.fill")
                         .font(.subheadline)
                         .foregroundStyle(currentReminder == .none ? Color.secondary : Color.orange)
+                        .frame(width: 24, height: 24)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
+                .interactiveHover(cornerRadius: 6)
                 .help(currentReminder == .none ? L10n.reminderNone : "\(L10n.reminder): \(currentReminder.displayName)")
             }
 
@@ -204,8 +208,9 @@ public struct BlockInspectorView: View {
                     Image(systemName: "arrow.up.forward.app")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 6))
                 .help("Destacar em nova janela (⌘⇧O)")
             }
             #endif
@@ -222,8 +227,9 @@ public struct BlockInspectorView: View {
                 Image(systemName: "globe")
                     .font(.subheadline)
                     .foregroundStyle(occurrence.isGlobalLinked ? accentColor : .secondary)
+                    .frame(width: 24, height: 24)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 6))
             .help(occurrence.isGlobalLinked ? "Bloco Global ativo (abrir em Notas)" : L10n.makeGlobalBlock)
 
             Button(role: .destructive) {
@@ -232,8 +238,9 @@ public struct BlockInspectorView: View {
                 Image(systemName: "trash")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 6))
             .help("\(L10n.deleteBlock) (⌫)")
 
             if showCloseButton {
@@ -244,7 +251,7 @@ public struct BlockInspectorView: View {
                         .font(.title3)
                         .foregroundStyle(.tertiary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactiveIcon)
                 .help("Fechar editor")
             }
         }
@@ -266,12 +273,16 @@ public struct BlockInspectorView: View {
 
                 Spacer()
 
-                Button("Ver em Notas") {
+                Button {
                     viewModel.openGlobalNoteInNotes(global)
+                } label: {
+                    Text("Ver em Notas")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(accentColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
                 }
-                .buttonStyle(.plain)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(accentColor)
+                .buttonStyle(.interactive(cornerRadius: 5))
 
                 Button {
                     viewModel.unlinkFromGlobalBlock(occurrence: occurrence, in: store)
@@ -280,8 +291,9 @@ public struct BlockInspectorView: View {
                         .symbolRenderingMode(.hierarchical)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 5))
                 .help(L10n.unlinkGlobalBlock)
             }
             .padding(.horizontal, 10)
@@ -311,7 +323,7 @@ public struct BlockInspectorView: View {
                             .padding(.vertical, 4)
                             .background(Color.accentColor.opacity(0.12), in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.interactiveCapsule)
                     }
                 }
             }
@@ -341,8 +353,10 @@ public struct BlockInspectorView: View {
                         Label("Editar template", systemImage: "square.and.pencil")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactive(cornerRadius: 5))
                     .help("Edita o conteúdo herdado pelos próximos dias ainda não editados")
                 }
 
@@ -359,8 +373,10 @@ public struct BlockInspectorView: View {
                     )
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(templateSavedFeedback ? Color.green : accentColor)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 5))
                 .help("Aplica as notas e checklists deste dia como ponto de partida dos próximos dias da série")
             }
             .padding(.horizontal, 10)
@@ -418,7 +434,7 @@ public struct BlockInspectorView: View {
                 Capsule().fill(isSelected ? color : color.opacity(0.11))
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.interactiveCapsule(hoverFill: isSelected ? AppTheme.prominentHoverOverlay : nil))
     }
 
     // MARK: - Full-Height Live Markdown Canvas

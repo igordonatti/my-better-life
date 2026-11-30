@@ -72,7 +72,7 @@ public struct MiniMonthCalendarView: View {
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactive(cornerRadius: 6))
                     .help("Mês anterior")
 
                     Button {
@@ -83,7 +83,7 @@ public struct MiniMonthCalendarView: View {
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactive(cornerRadius: 6))
                     .help("Próximo mês")
                 }
                 .foregroundStyle(.secondary)
@@ -157,6 +157,7 @@ public struct MiniMonthCalendarView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 28)
         .contentShape(Rectangle())
+        .interactiveHover(cornerRadius: 6)
         .onTapGesture {
             selectedDate = dayStart
         }

@@ -121,7 +121,7 @@ public struct SidebarCalendarRoutineCard: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.interactive(cornerRadius: 6))
     }
 }
 
@@ -288,7 +288,7 @@ public struct DailyRoutineCardContent: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(isCompleted ? color : .secondary)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveIcon)
             .help(isCompleted ? "Desmarcar conclusão" : L10n.markCompleted)
 
             if isEditing {

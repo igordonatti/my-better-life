@@ -249,7 +249,7 @@ public struct MacMenuBarPopoverView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.interactiveIcon)
                         .help("Iniciar Foco neste bloco")
                     }
                     .padding(.vertical, 3)
@@ -283,7 +283,7 @@ public struct MacMenuBarPopoverView: View {
                         .font(.title3)
                         .foregroundStyle(quickInboxText.trimmingCharacters(in: .whitespaces).isEmpty ? Color.secondary.opacity(0.4) : Color.accentColor)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactiveIcon)
                 .disabled(quickInboxText.trimmingCharacters(in: .whitespaces).isEmpty)
                 .help("Enviar para a Inbox (↩)")
             }
@@ -303,18 +303,24 @@ public struct MacMenuBarPopoverView: View {
             } label: {
                 Label("Abrir My Better Life", systemImage: "macwindow")
                     .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 6))
             .foregroundStyle(Color.accentColor)
 
             Spacer()
 
-            Button("Encerrar") {
+            Button {
                 NSApp.terminate(nil)
+            } label: {
+                Text("Encerrar")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
             }
-            .buttonStyle(.plain)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .buttonStyle(.interactive(cornerRadius: 6))
         }
     }
 

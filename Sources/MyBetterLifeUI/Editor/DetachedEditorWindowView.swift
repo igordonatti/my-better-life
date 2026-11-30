@@ -257,7 +257,7 @@ public struct DetachedEditorWindowView: View {
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 6))
                 .foregroundStyle(canGoBack ? .primary : .quaternary)
                 .disabled(!canGoBack)
                 .help("Voltar")
@@ -270,7 +270,7 @@ public struct DetachedEditorWindowView: View {
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 6))
                 .foregroundStyle(canGoForward ? .primary : .quaternary)
                 .disabled(!canGoForward)
                 .help("Avançar")
@@ -319,7 +319,7 @@ public struct DetachedEditorWindowView: View {
                 .padding(.vertical, 4)
                 .background(AppTheme.secondarySurface, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveCapsule)
             .help("Encaixar de volta na janela principal do My Better Life")
 
             Button {
@@ -339,7 +339,7 @@ public struct DetachedEditorWindowView: View {
                     in: Capsule()
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveCapsule)
             .help("Manter esta janela flutuando acima dos outros aplicativos")
         }
         .padding(.horizontal, 12)

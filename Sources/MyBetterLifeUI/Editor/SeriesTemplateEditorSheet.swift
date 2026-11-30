@@ -120,8 +120,9 @@ public struct SeriesTemplateEditorSheet: View {
                         Image(systemName: "trash")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .frame(width: 26, height: 26)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactive(cornerRadius: 6))
                     .help("Excluir template")
                 }
 
@@ -138,8 +139,10 @@ public struct SeriesTemplateEditorSheet: View {
                         Label("Alterar repetição…", systemImage: "slider.horizontal.3")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactive(cornerRadius: 5))
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)

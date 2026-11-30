@@ -74,7 +74,7 @@ public struct RecurrencePickerSheet: View {
                                                     .fill(active ? Color.accentColor : AppTheme.secondarySurface)
                                             )
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.interactive(cornerRadius: 8, hoverFill: active ? AppTheme.prominentHoverOverlay : nil))
                                 }
                             }
                             .padding(.vertical, 4)

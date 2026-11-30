@@ -132,6 +132,7 @@ public struct RecurringTemplatesSidebarSection: View {
             }
         }
         .contentShape(Rectangle())
+        .interactiveHover(cornerRadius: 8)
         .onTapGesture {
             viewModel.openSeriesTemplateEditor(seriesID: series.id)
         }

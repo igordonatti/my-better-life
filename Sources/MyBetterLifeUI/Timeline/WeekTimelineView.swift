@@ -89,7 +89,7 @@ public struct WeekTimelineView: View {
                         .padding(.vertical, 8)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactive(cornerRadius: 8))
                     .help("Abrir este dia")
                 }
             }

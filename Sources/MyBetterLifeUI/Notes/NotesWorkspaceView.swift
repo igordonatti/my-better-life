@@ -231,7 +231,7 @@ public struct NotesWorkspaceView: View {
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 7))
             .help(L10n.importMarkdown)
 
             Button {
@@ -243,7 +243,7 @@ public struct NotesWorkspaceView: View {
                     .frame(width: 28, height: 28)
                     .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 7))
             .help("\(L10n.newNote) (⌘N)")
         }
         .padding(.horizontal, 14)
@@ -269,7 +269,7 @@ public struct NotesWorkspaceView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveIcon)
                     .help("Limpar busca")
                 }
             }
@@ -311,7 +311,7 @@ public struct NotesWorkspaceView: View {
                         Capsule().fill(viewModel.notesFilterByDay ? Color.accentColor : AppTheme.secondarySurface)
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactiveCapsule(hoverFill: viewModel.notesFilterByDay ? AppTheme.prominentHoverOverlay : nil))
                 .help(viewModel.notesFilterByDay ? "Remover filtro por dia" : "Mostrar só notas do dia selecionado")
 
                 if viewModel.selectedCategoryFilterID != nil,
@@ -333,7 +333,7 @@ public struct NotesWorkspaceView: View {
                         .padding(.vertical, 4)
                         .background(Color(hex: cat.colorHex).opacity(0.14), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveCapsule)
                     .help("Remover filtro de categoria")
                 }
 
@@ -396,7 +396,7 @@ public struct NotesWorkspaceView: View {
                                 .frame(width: 14, height: 14)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.interactive(cornerRadius: 4))
                         .help(isCollapsed ? "Expandir subnotas" : "Recolher subnotas")
                     }
 
@@ -506,6 +506,7 @@ public struct NotesWorkspaceView: View {
             }
         }
         .contentShape(Rectangle())
+        .interactiveHover(cornerRadius: 9)
         .onTapGesture {
             viewModel.selectNoteItem(item)
             #if os(iOS)
@@ -824,7 +825,7 @@ public struct UnifiedNoteEditorView: View {
                     .padding(.vertical, 5)
                     .background(accentColor.opacity(0.12), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactiveCapsule)
                 .help("Criar nova subnota dentro desta nota")
 
                 #if os(macOS)
@@ -838,7 +839,7 @@ public struct UnifiedNoteEditorView: View {
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactive(cornerRadius: 7))
                     .help("Abrir em nova janela independente, estilo Slack (⌘⇧O)")
                 }
                 #endif
@@ -855,7 +856,7 @@ public struct UnifiedNoteEditorView: View {
                             in: Circle()
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactiveCircle)
                 .help(note.isGlobal ? "Bloco Global ativo (clique para desativar)" : L10n.makeGlobalBlock)
 
                 Button {
@@ -870,7 +871,7 @@ public struct UnifiedNoteEditorView: View {
                             in: Circle()
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactiveCircle)
                 .help(note.isPinned ? L10n.unpinNote : L10n.pinNote)
             }
 
@@ -880,7 +881,7 @@ public struct UnifiedNoteEditorView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 7))
             .help(L10n.exportMarkdown)
 
             Button(role: .destructive) {
@@ -891,7 +892,7 @@ public struct UnifiedNoteEditorView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 7))
             .help(L10n.delete)
         }
     }
@@ -921,7 +922,7 @@ public struct UnifiedNoteEditorView: View {
                         .padding(.vertical, 5)
                         .background(accentColor.opacity(0.12), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveCapsule)
                 } else if let note = item.standaloneNote {
                     Button {
                         if note.isGlobal {
@@ -941,7 +942,7 @@ public struct UnifiedNoteEditorView: View {
                         .padding(.vertical, 5)
                         .background(AppTheme.secondarySurface, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveCapsule)
                 }
 
                 Spacer()
@@ -993,6 +994,6 @@ public struct UnifiedNoteEditorView: View {
             .padding(.vertical, 4)
             .background(Capsule().fill(isSelected ? color : color.opacity(0.11)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.interactiveCapsule(hoverFill: isSelected ? AppTheme.prominentHoverOverlay : nil))
     }
 }

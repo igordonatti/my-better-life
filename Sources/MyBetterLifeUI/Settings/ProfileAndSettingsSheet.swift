@@ -95,7 +95,7 @@ struct ProfileAndSettingsSheet: View {
                     }
                     .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactivePlain)
                 .onHover { hovering in
                     withAnimation(.easeInOut(duration: 0.14)) {
                         isAvatarHovered = hovering
@@ -426,7 +426,7 @@ private struct ThemePresetCard: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.interactive(cornerRadius: 8))
         .accessibilityLabel("\(preset.displayName) — \(preset.subtitle)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

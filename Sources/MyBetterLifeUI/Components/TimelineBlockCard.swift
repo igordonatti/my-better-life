@@ -63,7 +63,7 @@ public struct TimelineBlockCard: View {
                                 .font(.system(size: isTiny ? 12 : 14, weight: .medium))
                                 .foregroundStyle(occurrence.isCompleted ? accent : accent.opacity(0.85))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.interactiveIcon)
                         .help(occurrence.isCompleted ? "Desmarcar conclusão" : L10n.markCompleted)
                     }
 

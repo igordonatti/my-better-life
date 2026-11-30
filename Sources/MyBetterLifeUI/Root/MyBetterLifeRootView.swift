@@ -368,7 +368,7 @@ public struct MyBetterLifeRootView: View {
                 .frame(width: 26, height: 26)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.interactive(cornerRadius: 6))
         .help(columnVisibility == .detailOnly ? "Mostrar barra lateral" : "Ocultar barra lateral")
     }
 
@@ -388,7 +388,7 @@ public struct MyBetterLifeRootView: View {
                 )
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.interactive(cornerRadius: 6))
         .help("Mostrar/ocultar painel direito")
     }
 
@@ -401,6 +401,7 @@ public struct MyBetterLifeRootView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .pointingHandCursor()
 
             HStack(spacing: 2) {
                 Button {
@@ -411,7 +412,7 @@ public struct MyBetterLifeRootView: View {
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 6))
                 .help("Anterior (←)")
 
                 Button {
@@ -422,7 +423,7 @@ public struct MyBetterLifeRootView: View {
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 6))
                 .help("Próximo (→)")
             }
 
@@ -458,7 +459,7 @@ public struct MyBetterLifeRootView: View {
                         )
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 6))
                 .help(viewModel.secondaryDate != nil ? "Fechar visualização de 2 dias" : "Abrir 2 dias lado a lado (ou arraste um dia do calendário)")
             }
 
@@ -486,6 +487,7 @@ public struct MyBetterLifeRootView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            .interactiveHover(cornerRadius: 6)
             .help("Lembrete padrão: \(defaultReminderOption.displayName)")
 
             Button {
@@ -497,7 +499,7 @@ public struct MyBetterLifeRootView: View {
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 6))
             .keyboardShortcut("k", modifiers: .command)
             .help("\(L10n.searchTitle) (⌘K)")
 
@@ -515,7 +517,7 @@ public struct MyBetterLifeRootView: View {
                 .padding(.vertical, 5)
                 .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveProminent(cornerRadius: 6))
             .keyboardShortcut("n", modifiers: .command)
             .help("\(L10n.newBlock) (⌘N)")
 
@@ -551,7 +553,7 @@ public struct MyBetterLifeRootView: View {
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 6))
             .keyboardShortcut("k", modifiers: .command)
             .help("\(L10n.searchTitle) (⌘K)")
 
@@ -569,7 +571,7 @@ public struct MyBetterLifeRootView: View {
                 .padding(.vertical, 5)
                 .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveProminent(cornerRadius: 6))
             .keyboardShortcut("n", modifiers: .command)
             .help("\(L10n.newNote) (⌘N)")
 
@@ -702,7 +704,7 @@ public struct MyBetterLifeRootView: View {
                                         .frame(width: 16, height: 16)
                                         .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.interactive(cornerRadius: 4))
                                 .help("Fechar aba (⌘W)")
                             }
                             .padding(.leading, 9)
@@ -728,6 +730,7 @@ public struct MyBetterLifeRootView: View {
                             .scaleEffect(isTearingThis ? 0.96 : 1.0)
                             .opacity(isTearingThis && isTearOffThresholdReached ? 0.72 : 1.0)
                             .contentShape(Rectangle())
+                            .interactiveHover(cornerRadius: 7)
                             .onTapGesture {
                                 viewModel.openEditorTab(entry.tabRef)
                             }
@@ -966,7 +969,7 @@ public struct MyBetterLifeRootView: View {
                     .frame(maxWidth: .infinity)
                     .background(AppTheme.secondarySurface.opacity(0.85), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 9))
 
                 SidebarCalendarRoutineCard(
                     store: store,
@@ -1075,7 +1078,7 @@ public struct MyBetterLifeRootView: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.interactive(cornerRadius: 9))
         .accessibilityLabel("\(L10n.updateAvailableTitle): versão \(release.versionString)")
     }
 
@@ -1109,7 +1112,7 @@ public struct MyBetterLifeRootView: View {
             .background(AppTheme.secondarySurface.opacity(0.75), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.interactive(cornerRadius: 9))
         .accessibilityLabel("\(userProfile.resolvedDisplayName), \(L10n.profileSettingsTitle)")
     }
 
@@ -1158,7 +1161,7 @@ public struct MyBetterLifeRootView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.interactive(cornerRadius: 8))
         .keyboardShortcut(shortcutKey, modifiers: .command)
     }
     #endif
@@ -1308,7 +1311,7 @@ public struct MyBetterLifeRootView: View {
                     .padding(.vertical, 4)
                     .background(Color.accentColor, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveCapsule(hoverFill: AppTheme.prominentHoverOverlay))
 
             Button {
                 viewModel.dismissUndoToast()
@@ -1316,8 +1319,9 @@ public struct MyBetterLifeRootView: View {
                 Image(systemName: "xmark")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveCircle)
             .help("Dispensar aviso")
         }
         .padding(.horizontal, 14)
@@ -1343,8 +1347,10 @@ public struct MyBetterLifeRootView: View {
                 } label: {
                     Label("Copiar (⌘C)", systemImage: "doc.on.doc")
                         .font(.caption.weight(.medium))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 6))
                 .foregroundStyle(Color.accentColor)
 
                 if !viewModel.copiedBlocks.isEmpty {
@@ -1354,8 +1360,10 @@ public struct MyBetterLifeRootView: View {
                     } label: {
                         Label("Colar (⌘V)", systemImage: "doc.on.clipboard")
                             .font(.caption.weight(.medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactive(cornerRadius: 6))
                     .foregroundStyle(Color.accentColor)
                 }
 
@@ -1364,8 +1372,10 @@ public struct MyBetterLifeRootView: View {
                 } label: {
                     Label("Apagar", systemImage: "trash")
                         .font(.caption.weight(.medium))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 6))
                 .foregroundStyle(.red)
 
                 Button {
@@ -1374,8 +1384,9 @@ public struct MyBetterLifeRootView: View {
                     Image(systemName: "xmark")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactiveCircle)
                 .help("Limpar seleção múltipla (Esc)")
             } else if let toast = viewModel.clipboardToastMessage {
                 Image(systemName: "checkmark.circle.fill")

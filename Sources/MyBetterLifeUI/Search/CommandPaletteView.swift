@@ -128,7 +128,7 @@ public struct CommandPaletteView: View {
                         .frame(width: 24, height: 24)
                         .background(AppTheme.secondarySurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 6))
                 .help("Voltar à paleta (Esc)")
 
                 Image(systemName: "paintbrush.fill")
@@ -150,7 +150,7 @@ public struct CommandPaletteView: View {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveIcon)
                     .help("Limpar busca")
                 }
             } else {
@@ -173,7 +173,7 @@ public struct CommandPaletteView: View {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveIcon)
                     .help("Limpar busca")
                 }
             }
@@ -192,7 +192,7 @@ public struct CommandPaletteView: View {
                     .padding(.vertical, 3)
                     .background(AppTheme.secondarySurface, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 5))
             .help(isPickingTheme ? "Voltar à paleta (Esc)" : "Fechar (Esc)")
         }
         .padding(.horizontal, 16)
@@ -237,6 +237,7 @@ public struct CommandPaletteView: View {
                                             selectedIndex = entry.index
                                         }
                                     }
+                                    .pointingHandCursor()
                                     #endif
                             }
                         }

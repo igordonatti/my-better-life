@@ -52,7 +52,7 @@ public struct FocusActiveBannerView: View {
                             .frame(width: 26, height: 26)
                             .background(AppTheme.secondarySurface, in: Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveCircle)
                     .help(focusManager.isPaused ? L10n.resumeFocus : L10n.pauseFocus)
 
                     Button {
@@ -64,7 +64,7 @@ public struct FocusActiveBannerView: View {
                             .padding(.vertical, 5)
                             .background(AppTheme.secondarySurface, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveCapsule)
                     .help("Estender bloco e timer em 15 minutos")
 
                     Button {
@@ -77,7 +77,7 @@ public struct FocusActiveBannerView: View {
                             .padding(.vertical, 5)
                             .background(accentColor, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveCapsule(hoverFill: AppTheme.prominentHoverOverlay))
 
                     Button {
                         focusManager.stop()
@@ -87,7 +87,7 @@ public struct FocusActiveBannerView: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 24, height: 24)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveCircle)
                     .help(L10n.stopFocus)
                 }
             }
@@ -160,7 +160,7 @@ public struct InAppReminderBannerView: View {
                     .padding(.vertical, 5)
                     .background(Color.accentColor, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveCapsule(hoverFill: AppTheme.prominentHoverOverlay))
 
             Button {
                 onAction(.snooze15Minutes)
@@ -171,7 +171,7 @@ public struct InAppReminderBannerView: View {
                     .padding(.vertical, 5)
                     .background(AppTheme.secondarySurface, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveCapsule)
 
             Button {
                 onAction(.markCompleted)
@@ -179,16 +179,18 @@ public struct InAppReminderBannerView: View {
                 Image(systemName: "checkmark.circle")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveCircle)
             .help("Marcar como concluído")
 
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.tertiary)
+                    .frame(width: 22, height: 22)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveCircle)
             .help("Dispensar lembrete")
         }
         .padding(.horizontal, 16)

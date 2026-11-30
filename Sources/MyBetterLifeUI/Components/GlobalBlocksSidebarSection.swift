@@ -50,7 +50,7 @@ public struct GlobalBlocksSidebarSection: View {
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 6))
                 .help(L10n.newGlobalBlock)
             }
             .padding(.horizontal, 6)
@@ -72,7 +72,7 @@ public struct GlobalBlocksSidebarSection: View {
                     .padding(.vertical, 6)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 8))
             } else {
                 ForEach(globalNotes) { note in
                     globalRow(for: note)
@@ -114,6 +114,7 @@ public struct GlobalBlocksSidebarSection: View {
             }
         }
         .contentShape(Rectangle())
+        .interactiveHover(cornerRadius: 8)
         .onTapGesture {
             viewModel.openGlobalNoteInNotes(note)
         }

@@ -56,8 +56,10 @@ public struct InboxSidebarSection: View {
                             .foregroundStyle(.secondary)
                             .tracking(0.6)
                     }
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 5))
 
                 if !pendingItems.isEmpty {
                     Text("\(pendingItems.count)")
@@ -79,8 +81,9 @@ public struct InboxSidebarSection: View {
                         Image(systemName: showCompleted ? "eye.slash" : "checkmark.circle")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
+                            .frame(width: 20, height: 20)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactive(cornerRadius: 5))
                     .help(showCompleted ? "Ocultar concluídas" : "Mostrar concluídas (\(completedItems.count))")
                 }
             }
@@ -136,7 +139,7 @@ public struct InboxSidebarSection: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(item.isCompleted ? color : .secondary)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveIcon)
             .help(item.isCompleted ? "Desmarcar conclusão" : L10n.markCompleted)
 
             Text(item.title)

@@ -100,6 +100,23 @@ public enum AppTheme {
         Color.secondary
     }
 
+    /// Subtle theme-aware hover highlight overlay for interactive buttons, rows, and chips.
+    @MainActor
+    public static var hoverSurface: Color {
+        Color.primary.opacity(0.08)
+    }
+
+    /// Slightly stronger theme-aware highlight when an interactive control is pressed.
+    @MainActor
+    public static var pressedSurface: Color {
+        Color.primary.opacity(0.14)
+    }
+
+    /// Subtle light highlight overlay for prominent filled buttons (e.g. accent-colored CTAs).
+    public static var prominentHoverOverlay: Color {
+        Color.white.opacity(0.14)
+    }
+
     public static let nowIndicatorColor = Color(hex: "#EF4444")
 
     // MARK: - Date Formatters (PT-BR)

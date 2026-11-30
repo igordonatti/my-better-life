@@ -333,7 +333,7 @@ public struct DayTimelineView: View {
                         .font(.title3)
                         .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactiveIcon)
                 .help("Fechar dia ao lado")
             } else if !isCompactSideBySide {
                 HStack(spacing: 6) {

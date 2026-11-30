@@ -217,7 +217,7 @@ public struct RichNoteEditorView: View {
                             .frame(width: 24, height: 24)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactive(cornerRadius: 5))
                     .foregroundStyle(.secondary)
                     .help("\(L10n.insertLink) (⌘⇧K)")
                     .popover(isPresented: $isLinkPopoverPresented) {
@@ -276,7 +276,7 @@ public struct RichNoteEditorView: View {
                     }
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveCircle)
             .help(isRenderedPreview ? "Editar Markdown (⌘E)" : "Visualizar formatado (⌘E)")
             #if os(macOS)
             .keyboardShortcut("e", modifiers: .command)
@@ -325,7 +325,7 @@ public struct RichNoteEditorView: View {
                             Capsule().fill(target.isGlobal ? accentColor.opacity(0.14) : AppTheme.secondarySurface)
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveCapsule)
                 }
 
                 if !trimmedQuery.isEmpty && !exactMatchExists {
@@ -344,7 +344,7 @@ public struct RichNoteEditorView: View {
                         .padding(.vertical, 4)
                         .background(accentColor, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveCapsule(hoverFill: AppTheme.prominentHoverOverlay))
                 }
             }
             .padding(.horizontal, 8)
@@ -455,7 +455,7 @@ public struct RichNoteEditorView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 6))
 
         case .bullet(_, let text):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -555,7 +555,7 @@ public struct RichNoteEditorView: View {
                 .padding(.vertical, 8)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactive(cornerRadius: 9))
 
             if expanded {
                 HStack(alignment: .top, spacing: 10) {
@@ -639,7 +639,7 @@ public struct RichNoteEditorView: View {
                             .foregroundStyle(.white, Color.black.opacity(0.6))
                             .padding(6)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactiveIcon)
                     .help("Remover imagem")
                 }
             }
@@ -658,7 +658,7 @@ public struct RichNoteEditorView: View {
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.interactive(cornerRadius: 5))
         .foregroundStyle(.secondary)
         .help(help)
     }
@@ -721,7 +721,7 @@ public struct RichNoteEditorView: View {
                                 .foregroundStyle(.white, Color.black.opacity(0.6))
                                 .padding(6)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.interactiveIcon)
                         .help("Remover imagem")
                     }
                 }

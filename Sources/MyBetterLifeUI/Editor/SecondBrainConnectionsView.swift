@@ -45,7 +45,7 @@ public struct NoteBreadcrumbBar: View {
                             .padding(.vertical, 3)
                             .background(AppTheme.secondarySurface.opacity(0.65), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.interactive(cornerRadius: 5))
 
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9, weight: .semibold))
@@ -158,7 +158,7 @@ public struct SecondBrainConnectionsView: View {
                             .padding(.vertical, 4)
                             .background(accentColor.opacity(0.12), in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.interactiveCapsule)
                     }
 
                     if isCreatingSubnote {
@@ -216,7 +216,7 @@ public struct SecondBrainConnectionsView: View {
                             .padding(.vertical, 4)
                             .background(accentColor.opacity(0.10), in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.interactiveCapsule)
                         .help("Abrir nota citada (cria se não existir)")
                     }
                 }
@@ -265,7 +265,7 @@ public struct SecondBrainConnectionsView: View {
                             .background(AppTheme.secondarySurface.opacity(0.55), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.interactive(cornerRadius: 8))
                     }
                 }
             }
@@ -302,7 +302,7 @@ public struct SecondBrainConnectionsView: View {
                                     .padding(.vertical, 5)
                                     .background(AppTheme.secondarySurface.opacity(0.8), in: Capsule())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.interactiveCapsule)
                                 .help("Abrir sessão na agenda")
                             }
                         }
@@ -368,7 +368,7 @@ public struct SecondBrainConnectionsView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.interactive(cornerRadius: 9))
         .contextMenu {
             Button {
                 viewModel.openGlobalNoteInNotes(child)

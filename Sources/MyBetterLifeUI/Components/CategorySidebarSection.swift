@@ -34,7 +34,7 @@ public struct CategorySidebarSection: View {
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactive(cornerRadius: 6))
                 .help(L10n.newCategory)
             }
             .padding(.horizontal, 6)
@@ -120,7 +120,7 @@ public struct CategorySidebarSection: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.interactive(cornerRadius: 8))
     }
 }
 
@@ -181,7 +181,7 @@ public struct CategoryEditorSheet: View {
                                     }
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.interactiveIcon)
                             .help("Usar esta cor")
                         }
                     }
@@ -205,7 +205,7 @@ public struct CategoryEditorSheet: View {
                                         }
                                     }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.interactive(cornerRadius: 8))
                             .help("Usar este ícone")
                         }
                     }

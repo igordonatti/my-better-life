@@ -109,10 +109,11 @@ public struct AllDayStripView: View {
                                 .font(.caption)
                         }
                         .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 6)
                         .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.interactive(cornerRadius: 6))
                 }
             }
             .padding(.leading, 8)
@@ -124,7 +125,7 @@ public struct AllDayStripView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary.opacity(0.75))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.interactiveIcon)
                 .padding(.leading, 8)
                 .padding(.top, isMultiRow ? 4 : 0)
                 .help("Adicionar bloco de dia inteiro")
@@ -185,7 +186,7 @@ public struct AllDayStripView: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(occ.isCompleted ? accent : accent.opacity(0.8))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.interactiveIcon)
             .help(occ.isCompleted ? "Desmarcar conclusão" : L10n.markCompleted)
 
             Text(occ.title.isEmpty ? L10n.untitledBlock : occ.title)
