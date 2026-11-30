@@ -230,7 +230,7 @@ public struct RichNoteEditorView: View {
 
                     toolbarButton(systemImage: "doc.on.clipboard", help: "Colar imagem do clipboard") {
                         #if os(macOS)
-                        if let imgData = LiveMarkdownNSTextView.extractImageData(from: NSPasteboard.general) {
+                        if let imgData = NoteClipboardImage.imageData(from: NSPasteboard.general) {
                             attachImageAtCursor(imgData, fileName: "colado-\(Int(Date().timeIntervalSince1970)).png")
                         }
                         #else
@@ -1401,8 +1401,7 @@ private struct LiveMarkdownMacTextView: NSViewRepresentable {
     }
 }
 
-private final class LiveMarkdownNSTextView: NSTextView {
-    var onPasteImage: ((Data) -> Void)?
+private final class LiveMarkdownNSTextView: ImagePasteTextView {
     var onOpenURL: ((URL) -> Void)?
     var accentNSColor: NSColor = .controlAccentColor
     private var imageCache: [UUID: NSImage] = [:]
@@ -1752,83 +1751,6 @@ private final class LiveMarkdownNSTextView: NSTextView {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(md, forType: .string)
-    }
-
-    /// Extracts image data from an `NSPasteboard`, prioritizing real images (from Chrome, Safari,
-    /// Slack, Preview, Screenshots, and Finder image files) even when `.string` also contains a URL/filename.
-    static func extractImageData(from pb: NSPasteboard) -> Data? {
-        // 1. Check if pasteboard holds local file URLs (e.g., copying an image file in Finder)
-        let fileURLs = (pb.readObjects(
-            forClasses: [NSURL.self],
-            options: [.urlReadingFileURLsOnly: true]
-        ) as? [URL]) ?? []
-
-        if !fileURLs.isEmpty {
-            for url in fileURLs where RichNoteDocument.isSupportedImageFileURL(url) {
-                guard FileManager.default.fileExists(atPath: url.path),
-                      let rawData = try? Data(contentsOf: url),
-                      !rawData.isEmpty,
-                      NSImage(data: rawData) != nil else {
-                    continue
-                }
-                let ext = url.pathExtension.lowercased()
-                if ext == "png" || ext == "jpg" || ext == "jpeg" {
-                    return rawData
-                }
-                if let rep = NSBitmapImageRep(data: rawData),
-                   let png = rep.representation(using: .png, properties: [:]) {
-                    return png
-                }
-                if let img = NSImage(data: rawData),
-                   let tiff = img.tiffRepresentation,
-                   let rep = NSBitmapImageRep(data: tiff),
-                   let png = rep.representation(using: .png, properties: [:]) {
-                    return png
-                }
-            }
-            // If Finder copied a non-image file (e.g., .txt/.pdf), only accept explicit PNG data,
-            // never a Finder file-icon TIFF.
-            if let png = pb.data(forType: .png), !png.isEmpty {
-                return png
-            }
-            return nil
-        }
-
-        // 2. Direct PNG data on pasteboard (Screenshots, Slack, Figma, browsers)
-        if let png = pb.data(forType: .png), !png.isEmpty {
-            return png
-        }
-
-        // 3. Direct TIFF or any UTType.image pasteboard representation (Chrome, Safari, Preview, etc.)
-        if let types = pb.types {
-            for type in types {
-                let isImageType = (type == .tiff) || (UTType(type.rawValue)?.conforms(to: .image) == true)
-                guard isImageType, let data = pb.data(forType: type), !data.isEmpty else { continue }
-                if let rep = NSBitmapImageRep(data: data),
-                   let png = rep.representation(using: .png, properties: [:]) {
-                    return png
-                }
-                if let image = NSImage(data: data),
-                   let tiff = image.tiffRepresentation,
-                   let rep = NSBitmapImageRep(data: tiff),
-                   let png = rep.representation(using: .png, properties: [:]) {
-                    return png
-                }
-            }
-        }
-
-        return nil
-    }
-
-    override func paste(_ sender: Any?) {
-        let pb = NSPasteboard.general
-        // Prioritize direct image paste from any source (Chrome, Safari, Slack, Finder, Preview, Screenshots)
-        if let imageData = Self.extractImageData(from: pb) {
-            onPasteImage?(imageData)
-            return
-        }
-        // Otherwise paste plain text so Markdown remains clean
-        pasteAsPlainText(sender)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
