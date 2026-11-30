@@ -24,6 +24,10 @@ public struct InboxSidebarSection: View {
     @State private var newTaskTitle: String = ""
     @State private var isExpanded: Bool = true
     @State private var showCompleted: Bool = false
+    @State private var recentlyCompletedIDs: Set<UUID> = []
+    @State private var dismissalTasks: [UUID: Task<Void, Never>] = [:]
+
+    private static let completionUndoWindow: Duration = .seconds(5)
 
     public init(store: PlannerStore, viewModel: PlannerViewModel) {
         self.store = store
@@ -34,8 +38,16 @@ public struct InboxSidebarSection: View {
         store.inboxItems.filter { !$0.isCompleted }
     }
 
+    private var displayedPendingItems: [InboxItem] {
+        store.inboxItems.filter { !$0.isCompleted || recentlyCompletedIDs.contains($0.id) }
+    }
+
     private var completedItems: [InboxItem] {
         store.inboxItems.filter { $0.isCompleted }
+    }
+
+    private var visibleCompletedItems: [InboxItem] {
+        completedItems.filter { !recentlyCompletedIDs.contains($0.id) }
     }
 
     public var body: some View {
@@ -104,24 +116,37 @@ public struct InboxSidebarSection: View {
                 .padding(.vertical, 6)
                 .background(AppTheme.secondarySurface.opacity(0.7), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-                if pendingItems.isEmpty && !showCompleted {
+                if displayedPendingItems.isEmpty && !showCompleted {
                     Text("Arraste tarefas daqui para a agenda")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
                 } else {
-                    ForEach(pendingItems) { item in
+                    ForEach(displayedPendingItems) { item in
                         inboxRow(item)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                     }
 
-                    if showCompleted && !completedItems.isEmpty {
-                        ForEach(completedItems.prefix(6)) { item in
+                    if showCompleted && !visibleCompletedItems.isEmpty {
+                        ForEach(visibleCompletedItems.prefix(6)) { item in
                             inboxRow(item)
+                                .transition(.opacity)
                         }
                     }
                 }
             }
+        }
+        .onChange(of: store.inboxItems.map(\.id)) { _, currentIDs in
+            let validIDs = Set(currentIDs)
+            let staleIDs = Set(dismissalTasks.keys).union(recentlyCompletedIDs).subtracting(validIDs)
+            for id in staleIDs {
+                cancelPendingDismissal(for: id)
+                recentlyCompletedIDs.remove(id)
+            }
+        }
+        .onDisappear {
+            cancelAllPendingDismissals()
         }
     }
 
@@ -130,7 +155,7 @@ public struct InboxSidebarSection: View {
 
         return HStack(spacing: 7) {
             Button {
-                viewModel.toggleInboxCompletion(item, in: store)
+                handleToggleCompletion(item)
             } label: {
                 Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 13, weight: .medium))
@@ -158,11 +183,15 @@ public struct InboxSidebarSection: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(AppTheme.canvasBackground.opacity(0.55), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .background(
+            AppTheme.canvasBackground.opacity(item.isCompleted ? 0.35 : 0.55),
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+        )
         .overlay {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(AppTheme.hairline.opacity(0.5), lineWidth: 0.6)
+                .strokeBorder(AppTheme.hairline.opacity(item.isCompleted ? 0.3 : 0.5), lineWidth: 0.6)
         }
+        .animation(.easeInOut(duration: 0.16), value: item.isCompleted)
         .contentShape(Rectangle())
         #if os(macOS)
         .onDrag {
@@ -237,17 +266,62 @@ public struct InboxSidebarSection: View {
             }
 
             Button {
-                viewModel.toggleInboxCompletion(item, in: store)
+                handleToggleCompletion(item)
             } label: {
                 Label(item.isCompleted ? "Reabrir tarefa" : L10n.markCompleted, systemImage: item.isCompleted ? "arrow.uturn.backward" : "checkmark.circle")
             }
 
             Button(role: .destructive) {
-                viewModel.deleteInboxItem(item, in: store)
+                handleDelete(item)
             } label: {
                 Label(L10n.delete, systemImage: "trash")
             }
         }
+    }
+
+    private func handleToggleCompletion(_ item: InboxItem) {
+        let itemID = item.id
+        if item.isCompleted {
+            cancelPendingDismissal(for: itemID)
+            withAnimation(.easeInOut(duration: 0.16)) {
+                recentlyCompletedIDs.remove(itemID)
+                viewModel.toggleInboxCompletion(item, in: store)
+            }
+        } else {
+            cancelPendingDismissal(for: itemID)
+            withAnimation(.easeInOut(duration: 0.16)) {
+                recentlyCompletedIDs.insert(itemID)
+                viewModel.toggleInboxCompletion(item, in: store)
+            }
+            dismissalTasks[itemID] = Task { @MainActor in
+                try? await Task.sleep(for: Self.completionUndoWindow)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    _ = recentlyCompletedIDs.remove(itemID)
+                }
+                dismissalTasks.removeValue(forKey: itemID)
+            }
+        }
+    }
+
+    private func handleDelete(_ item: InboxItem) {
+        cancelPendingDismissal(for: item.id)
+        withAnimation(.easeInOut(duration: 0.16)) {
+            recentlyCompletedIDs.remove(item.id)
+            viewModel.deleteInboxItem(item, in: store)
+        }
+    }
+
+    private func cancelPendingDismissal(for itemID: UUID) {
+        dismissalTasks.removeValue(forKey: itemID)?.cancel()
+    }
+
+    private func cancelAllPendingDismissals() {
+        for task in dismissalTasks.values {
+            task.cancel()
+        }
+        dismissalTasks.removeAll()
+        recentlyCompletedIDs.removeAll()
     }
 
     private func submitNewTask() {
