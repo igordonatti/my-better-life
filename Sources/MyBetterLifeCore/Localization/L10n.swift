@@ -147,6 +147,8 @@ public enum L10n {
     public static let viewUpdate = String(localized: "settings.version.view_update", defaultValue: "Ver atualização")
     public static let skippedVersionNote = String(localized: "settings.version.skipped", defaultValue: "Você optou por ignorar esta versão.")
     public static let aboutSectionTitle = String(localized: "settings.about.section", defaultValue: "Sobre o My Better Life")
+    public static let appearanceSectionTitle = String(localized: "settings.appearance.section", defaultValue: "Aparência & Tema")
+    public static let appearanceFootnote = String(localized: "settings.appearance.footnote", defaultValue: "Você também pode trocar de tema a qualquer momento pela Command Palette (⌘K).")
     public static let aboutDescription = String(localized: "settings.about.description", defaultValue: "Agenda e notas Markdown 100% offline e local-first. Seus dados ficam no seu dispositivo.")
     public static let aboutLicense = String(localized: "settings.about.license", defaultValue: "Software livre sob a licença MIT.")
     public static let aboutRepositoryLink = String(localized: "settings.about.repository", defaultValue: "Código-fonte no GitHub")

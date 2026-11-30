@@ -169,6 +169,7 @@ public struct DetachedEditorWindowView: View {
         }
         .frame(minWidth: 380, minHeight: 420)
         .background(AppTheme.canvasBackground)
+        .applyAppTheme()
         .background(
             DetachedWindowHostConfigurator(
                 isFloating: isPinnedOnTop,

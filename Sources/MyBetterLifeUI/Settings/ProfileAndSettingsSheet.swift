@@ -5,6 +5,7 @@ import MyBetterLifeCore
 struct ProfileAndSettingsSheet: View {
     @Bindable var userProfile: LocalUserProfile
     @Bindable var updateChecker: AppUpdateChecker
+    var themeManager: AppThemeManager = .shared
 
     @Environment(\.dismiss) private var dismiss
     @State private var isUpdateSheetPresented = false
@@ -15,6 +16,7 @@ struct ProfileAndSettingsSheet: View {
         NavigationStack {
             Form {
                 profileSection
+                appearanceSection
                 versionSection
                 aboutSection
             }
@@ -30,8 +32,9 @@ struct ProfileAndSettingsSheet: View {
             }
         }
         #if os(macOS)
-        .frame(width: 460, height: 560)
+        .frame(width: 520, height: 640)
         #endif
+        .applyAppTheme(themeManager)
         .sheet(isPresented: $isUpdateSheetPresented) {
             if let release = updateChecker.availableUpdate {
                 UpdateAvailableSheet(release: release, updateChecker: updateChecker)
@@ -63,6 +66,32 @@ struct ProfileAndSettingsSheet: View {
             Text(L10n.profileSectionTitle)
         } footer: {
             Text(L10n.profileLocalFootnote)
+        }
+    }
+
+    private var appearanceSection: some View {
+        let columns = [
+            GridItem(.adaptive(minimum: 104, maximum: 140), spacing: 10)
+        ]
+
+        return Section {
+            LazyVGrid(columns: columns, spacing: 10) {
+                ForEach(AppThemePreset.allCases) { preset in
+                    ThemePresetCard(
+                        preset: preset,
+                        isSelected: themeManager.selectedTheme == preset
+                    ) {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            themeManager.select(preset)
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        } header: {
+            Text(L10n.appearanceSectionTitle)
+        } footer: {
+            Text(L10n.appearanceFootnote)
         }
     }
 
@@ -188,5 +217,119 @@ struct ProfileAvatarView: View {
                 )
             )
             .accessibilityHidden(true)
+    }
+}
+
+/// Visual mini-window preview swatch for each curated theme in Settings.
+private struct ThemePresetCard: View {
+    let preset: AppThemePreset
+    let isSelected: Bool
+    let onSelect: () -> Void
+
+    var body: some View {
+        let accent = Color(hex: preset.accentHex)
+        let canvas = Color(hex: preset.canvasHex)
+        let sidebar = Color(hex: preset.sidebarHex)
+        let hairline = Color(hex: preset.hairlineHex)
+
+        Button(action: onSelect) {
+            VStack(alignment: .leading, spacing: 6) {
+                // Mini macOS window mockup preview
+                ZStack(alignment: .topTrailing) {
+                    HStack(spacing: 0) {
+                        // Left mini sidebar
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 2.5) {
+                                Circle().fill(Color(hex: "#FF5F56")).frame(width: 4, height: 4)
+                                Circle().fill(Color(hex: "#FFBD2E")).frame(width: 4, height: 4)
+                                Circle().fill(Color(hex: "#27C93F")).frame(width: 4, height: 4)
+                            }
+                            .padding(.bottom, 2)
+
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(accent.opacity(0.85))
+                                .frame(width: 18, height: 3.5)
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(hairline)
+                                .frame(width: 14, height: 3)
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(hairline.opacity(0.75))
+                                .frame(width: 16, height: 3)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(5)
+                        .frame(width: 30)
+                        .frame(maxHeight: .infinity, alignment: .topLeading)
+                        .background(sidebar)
+
+                        Rectangle()
+                            .fill(hairline)
+                            .frame(width: 0.75)
+
+                        // Right mini timeline canvas with 2 signature left-accent time blocks
+                        VStack(alignment: .leading, spacing: 4) {
+                            miniBlock(accent: accent)
+                            miniBlock(accent: Color(hex: "#10B981"))
+                            Spacer(minLength: 0)
+                        }
+                        .padding(6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .background(canvas)
+                    }
+                    .frame(height: 54)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(
+                                isSelected ? accent : hairline.opacity(0.9),
+                                lineWidth: isSelected ? 2 : 0.8
+                            )
+                    }
+
+                    // Split diagonal badge for "Sistema" (auto Light/Dark)
+                    if preset == .system {
+                        Image(systemName: "circle.lefthalf.filled")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(4)
+                    } else if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white, accent)
+                            .padding(4)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(preset.displayName)
+                        .font(.caption.weight(isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? accent : .primary)
+                        .lineLimit(1)
+
+                    Text(preset.subtitle)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(preset.displayName) — \(preset.subtitle)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func miniBlock(accent: Color) -> some View {
+        HStack(spacing: 3) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(accent)
+                .frame(width: 2.5, height: 11)
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(accent.opacity(0.55))
+                .frame(maxWidth: .infinity, maxHeight: 4)
+        }
+        .padding(.horizontal, 3)
+        .padding(.vertical, 3)
+        .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 }

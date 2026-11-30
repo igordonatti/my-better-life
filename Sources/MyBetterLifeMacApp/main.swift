@@ -30,6 +30,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         applyAppIcon()
+        AppThemeManager.shared.applyNativeAppAppearance()
         NSApp.activate(ignoringOtherApps: true)
     }
 

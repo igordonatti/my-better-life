@@ -1,6 +1,11 @@
 import SwiftUI
+import MyBetterLifeCore
+#if os(macOS)
+import AppKit
+#endif
 
-/// Refined Apple-native visual system inspired by Things 3 & Apple Calendar.
+/// Refined Apple-native visual system inspired by Things 3, Apple Calendar & Bear.
+/// Dynamically reflects `AppThemeManager.shared.selectedTheme` across all windows & surfaces.
 public enum AppTheme {
     public static let ptBRLocale = Locale(identifier: "pt_BR")
 
@@ -12,39 +17,81 @@ public enum AppTheme {
     public static let blockCornerRadius: CGFloat = 8
     public static let accentBarWidth: CGFloat = 3.5
 
-    // MARK: - Adaptive Surfaces
+    // MARK: - Dynamic Theme Surfaces
+
+    @MainActor
+    public static var activePreset: AppThemePreset {
+        AppThemeManager.shared.selectedTheme
+    }
+
+    @MainActor
     public static var canvasBackground: Color {
+        let preset = AppThemeManager.shared.selectedTheme
+        guard preset.usesNativeSystemSurfaces else {
+            return Color(hex: preset.canvasHex)
+        }
         #if os(macOS)
-        Color(nsColor: .windowBackgroundColor)
+        return Color(nsColor: .windowBackgroundColor)
         #else
-        Color(uiColor: .systemBackground)
+        return Color(uiColor: .systemBackground)
         #endif
     }
 
+    /// Background used for the navigation sidebar: `.clear` for `.system` (preserving macOS vibrancy),
+    /// and a curated tinted sidebar surface for custom themes.
+    @MainActor
+    public static var sidebarBackground: Color {
+        let preset = AppThemeManager.shared.selectedTheme
+        guard !preset.usesNativeSystemSurfaces else {
+            #if os(macOS)
+            return .clear
+            #else
+            return Color(uiColor: .tertiarySystemBackground).opacity(0.6)
+            #endif
+        }
+        return Color(hex: preset.sidebarHex)
+    }
+
+    @MainActor
     public static var secondarySurface: Color {
+        let preset = AppThemeManager.shared.selectedTheme
+        guard preset.usesNativeSystemSurfaces else {
+            return Color(hex: preset.secondarySurfaceHex)
+        }
         #if os(macOS)
-        Color(nsColor: .controlBackgroundColor)
+        return Color(nsColor: .controlBackgroundColor)
         #else
-        Color(uiColor: .secondarySystemBackground)
+        return Color(uiColor: .secondarySystemBackground)
         #endif
     }
 
+    @MainActor
     public static var tertiarySurface: Color {
+        let preset = AppThemeManager.shared.selectedTheme
+        guard preset.usesNativeSystemSurfaces else {
+            return Color(hex: preset.tertiarySurfaceHex)
+        }
         #if os(macOS)
-        Color(nsColor: .underPageBackgroundColor)
+        return Color(nsColor: .underPageBackgroundColor)
         #else
-        Color(uiColor: .tertiarySystemBackground)
+        return Color(uiColor: .tertiarySystemBackground)
         #endif
     }
 
+    @MainActor
     public static var hairline: Color {
+        let preset = AppThemeManager.shared.selectedTheme
+        guard preset.usesNativeSystemSurfaces else {
+            return Color(hex: preset.hairlineHex).opacity(0.8)
+        }
         #if os(macOS)
-        Color(nsColor: .separatorColor).opacity(0.65)
+        return Color(nsColor: .separatorColor).opacity(0.65)
         #else
-        Color(uiColor: .separator).opacity(0.55)
+        return Color(uiColor: .separator).opacity(0.55)
         #endif
     }
 
+    @MainActor
     public static var halfHourHairline: Color {
         hairline.opacity(0.32)
     }
@@ -105,6 +152,82 @@ public enum AppTheme {
         return first.uppercased() + string.dropFirst()
     }
 }
+
+public extension AppThemePreset {
+    var preferredColorScheme: ColorScheme? {
+        switch appearanceMode {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    var accentColor: Color {
+        usesNativeSystemSurfaces ? .accentColor : Color(hex: accentHex)
+    }
+}
+
+// MARK: - Root Theme ViewModifier
+
+private struct AppThemeModifier: ViewModifier {
+    var themeManager: AppThemeManager
+
+    func body(content: Content) -> some View {
+        let preset = themeManager.selectedTheme
+        content
+            .preferredColorScheme(preset.preferredColorScheme)
+            .tint(preset.usesNativeSystemSurfaces ? nil : Color(hex: preset.accentHex))
+            #if os(macOS)
+            .background(MacWindowThemeSyncView(preset: preset))
+            #endif
+    }
+}
+
+public extension View {
+    /// Applies the active curated theme's color scheme, accent tint, and macOS window backdrop.
+    @MainActor
+    func applyAppTheme(_ manager: AppThemeManager = .shared) -> some View {
+        modifier(AppThemeModifier(themeManager: manager))
+    }
+}
+
+#if os(macOS)
+/// Keeps each hosting `NSWindow`'s appearance and background color aligned with the selected theme.
+private struct MacWindowThemeSyncView: NSViewRepresentable {
+    let preset: AppThemePreset
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            apply(to: view.window)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            apply(to: nsView.window)
+        }
+    }
+
+    private func apply(to window: NSWindow?) {
+        guard let window else { return }
+        switch preset.appearanceMode {
+        case .system:
+            window.appearance = nil
+        case .light:
+            window.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            window.appearance = NSAppearance(named: .darkAqua)
+        }
+        if preset.usesNativeSystemSurfaces {
+            window.backgroundColor = .windowBackgroundColor
+        } else {
+            window.backgroundColor = NSColor(Color(hex: preset.canvasHex))
+        }
+    }
+}
+#endif
 
 public extension Color {
     init(hex: String) {

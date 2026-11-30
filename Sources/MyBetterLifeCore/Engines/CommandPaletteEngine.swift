@@ -94,6 +94,7 @@ public enum PaletteQuickAction: String, CaseIterable, Identifiable, Sendable {
 public enum PaletteSectionKind: String, Sendable {
     case dates = "Datas"
     case actions = "Ações Rápidas"
+    case themes = "Aparência & Tema"
     case globalBlocks = "Blocos Globais"
     case inbox = "Inbox"
     case notesAndAgenda = "Notas & Agenda"
@@ -104,6 +105,7 @@ public struct PaletteItem: Identifiable, Sendable {
     public enum Payload: Sendable {
         case jumpToDate(Date, openSideBySide: Bool)
         case action(PaletteQuickAction)
+        case selectTheme(AppThemePreset)
         case globalBlock(StandaloneNote)
         case inboxItem(InboxItem)
         case searchResult(GlobalSearchResult)
@@ -264,6 +266,23 @@ public enum CommandPaletteEngine {
                     systemImage: action.systemImage,
                     trailingBadge: action.shortcutBadge,
                     payload: .action(action)
+                ))
+            }
+        }
+
+        // 2b. Curated Themes matching tokens (e.g. "tema", "nord", "papel", "oled", "meia-noite")
+        for preset in AppThemePreset.allCases {
+            let haystack = fold(preset.displayName + " " + preset.subtitle + " " + preset.searchKeywords.joined(separator: " "))
+            if tokens.allSatisfy({ haystack.contains($0) }) {
+                items.append(PaletteItem(
+                    id: "theme-\(preset.id)",
+                    section: .themes,
+                    title: "Tema: \(preset.displayName)",
+                    subtitle: preset.subtitle,
+                    systemImage: "paintbrush.fill",
+                    accentHex: preset.accentHex,
+                    trailingBadge: preset.appearanceMode == .dark ? "Escuro" : (preset.appearanceMode == .light ? "Claro" : "Auto"),
+                    payload: .selectTheme(preset)
                 ))
             }
         }

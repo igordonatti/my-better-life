@@ -69,6 +69,7 @@ public struct MacMenuBarPopoverView: View {
         .padding(14)
         .frame(width: 324)
         .background(AppTheme.canvasBackground)
+        .applyAppTheme()
     }
 
     private var headerRow: some View {

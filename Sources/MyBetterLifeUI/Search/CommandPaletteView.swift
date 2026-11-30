@@ -67,6 +67,7 @@ public struct CommandPaletteView: View {
             #endif
         }
         .background(AppTheme.canvasBackground)
+        .applyAppTheme()
         #if os(macOS)
         .frame(width: 580, height: 480)
         .onKeyPress(.downArrow) {

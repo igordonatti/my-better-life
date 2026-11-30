@@ -88,6 +88,7 @@ public struct MyBetterLifeRootView: View {
             #endif
         }
         .onAppear {
+            AppThemeManager.shared.applyNativeAppAppearance()
             SampleDataSeeder.seedIfNeeded(in: store)
             cloudProvider?.attach(to: store)
             updateChecker.startAutomaticChecks()
@@ -322,9 +323,11 @@ public struct MyBetterLifeRootView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.18), value: viewModel.undoToastMessage)
+            .background(AppTheme.canvasBackground)
         }
         .navigationSplitViewStyle(.balanced)
         .navigationTitle(L10n.appName)
+        .applyAppTheme()
         .onChange(of: viewModel.selectedItem) { _, newValue in
             if newValue != nil && !isMacInspectorPresented {
                 isMacInspectorPresented = true
@@ -722,9 +725,7 @@ public struct MyBetterLifeRootView: View {
             .padding(12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        #if os(iOS)
-        .background(AppTheme.tertiarySurface.opacity(0.6))
-        #endif
+        .background(AppTheme.sidebarBackground)
     }
 
     /// Blocks global keyboard shortcuts while a modal from the root view is open.
@@ -1442,6 +1443,9 @@ public struct MyBetterLifeRootView: View {
             case .openSettings:
                 isProfileSettingsPresented = true
             }
+
+        case .selectTheme(let preset):
+            AppThemeManager.shared.select(preset)
 
         case .globalBlock(let globalNote):
             viewModel.openGlobalNoteInNotes(globalNote)
