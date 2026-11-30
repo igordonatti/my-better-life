@@ -34,8 +34,7 @@ public struct NotesWorkspaceView: View {
     @Bindable public var viewModel: PlannerViewModel
 
     @State private var isImportPresented: Bool = false
-    @State private var exportDocument: MarkdownFileDocument? = nil
-    @State private var exportFilename: String = "nota.md"
+    @State private var exportRequest: NoteExportRequest? = nil
     @State private var isExportPresented: Bool = false
     @State private var phoneNavSelection: String? = nil
     @State private var collapsedParentIDs: Set<UUID> = []
@@ -130,7 +129,7 @@ public struct NotesWorkspaceView: View {
                                 store: store,
                                 item: item,
                                 viewModel: viewModel,
-                                onExport: { triggerExport(for: item) }
+                                onExport: { format in triggerExport(for: item, format: format) }
                             )
                             .navigationTitle(item.title.isEmpty ? L10n.untitledNote : item.title)
                             .navigationBarTitleDisplayMode(.inline)
@@ -157,11 +156,11 @@ public struct NotesWorkspaceView: View {
         }
         .fileExporter(
             isPresented: $isExportPresented,
-            document: exportDocument,
-            contentType: .markdownDocument,
-            defaultFilename: exportFilename
+            document: exportRequest?.document,
+            contentType: exportRequest?.contentType ?? .pdf,
+            defaultFilename: exportRequest?.filename ?? "nota.pdf"
         ) { _ in
-            exportDocument = nil
+            exportRequest = nil
         }
     }
 
@@ -807,10 +806,16 @@ public struct NotesWorkspaceView: View {
                 }
             }
 
-            Button {
-                triggerExport(for: item)
+            Menu {
+                ForEach(NoteExportFormat.allCases) { format in
+                    Button {
+                        triggerExport(for: item, format: format)
+                    } label: {
+                        Label(format.displayName, systemImage: format.symbolName)
+                    }
+                }
             } label: {
-                Label(L10n.exportMarkdown, systemImage: "square.and.arrow.up")
+                Label(L10n.exportNote, systemImage: "square.and.arrow.up")
             }
 
             Divider()
@@ -876,9 +881,8 @@ public struct NotesWorkspaceView: View {
         #endif
     }
 
-    private func triggerExport(for item: UnifiedNoteItem) {
-        exportDocument = MarkdownFileDocument(title: item.title, markdown: item.noteMarkdown)
-        exportFilename = MarkdownFileDocument.sanitizedFilename(from: item.title)
+    private func triggerExport(for item: UnifiedNoteItem, format: NoteExportFormat) {
+        exportRequest = NoteExportRequest(item: item, store: store, format: format)
         isExportPresented = true
     }
 }
@@ -890,7 +894,7 @@ public struct UnifiedNoteEditorView: View {
     public let item: UnifiedNoteItem
     @Bindable public var viewModel: PlannerViewModel
     public let isDetachedWindow: Bool
-    public let onExport: () -> Void
+    public let onExport: (NoteExportFormat) -> Void
 
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
@@ -903,7 +907,7 @@ public struct UnifiedNoteEditorView: View {
         item: UnifiedNoteItem,
         viewModel: PlannerViewModel,
         isDetachedWindow: Bool = false,
-        onExport: @escaping () -> Void
+        onExport: @escaping (NoteExportFormat) -> Void
     ) {
         self.store = store
         self.item = item
@@ -1099,14 +1103,27 @@ public struct UnifiedNoteEditorView: View {
                 .help(note.isPinned ? L10n.unpinNote : L10n.pinNote)
             }
 
-            Button(action: onExport) {
+            Menu {
+                ForEach(NoteExportFormat.allCases) { format in
+                    Button {
+                        onExport(format)
+                    } label: {
+                        Label(format.displayName, systemImage: format.symbolName)
+                    }
+                }
+            } label: {
                 Image(systemName: "square.and.arrow.up")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(.interactive(cornerRadius: 7))
-            .help(L10n.exportMarkdown)
+            #if os(macOS)
+            .menuStyle(.borderlessButton)
+            #endif
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .interactiveHover(cornerRadius: 7)
+            .help(L10n.exportNote)
 
             Button(role: .destructive) {
                 viewModel.deleteNoteItem(item, in: store)

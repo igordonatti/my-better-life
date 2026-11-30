@@ -71,8 +71,7 @@ public struct DetachedEditorWindowView: View {
     @State private var history: [DetachedEditorTarget]
     @State private var historyIndex: Int = 0
     @State private var isPinnedOnTop: Bool = false
-    @State private var exportDocument: MarkdownFileDocument? = nil
-    @State private var exportFilename: String = "nota.md"
+    @State private var exportRequest: NoteExportRequest? = nil
     @State private var isExportPresented: Bool = false
     @State private var hasAppliedInitialPosition: Bool = false
 
@@ -152,9 +151,8 @@ public struct DetachedEditorWindowView: View {
                     item: item,
                     viewModel: localViewModel,
                     isDetachedWindow: true,
-                    onExport: {
-                        exportDocument = MarkdownFileDocument(title: item.title, markdown: item.noteMarkdown)
-                        exportFilename = MarkdownFileDocument.sanitizedFilename(from: item.title)
+                    onExport: { format in
+                        exportRequest = NoteExportRequest(item: item, store: store, format: format)
                         isExportPresented = true
                     }
                 )
@@ -185,11 +183,11 @@ public struct DetachedEditorWindowView: View {
         .navigationTitle(windowTitle)
         .fileExporter(
             isPresented: $isExportPresented,
-            document: exportDocument,
-            contentType: .markdownDocument,
-            defaultFilename: exportFilename
+            document: exportRequest?.document,
+            contentType: exportRequest?.contentType ?? .pdf,
+            defaultFilename: exportRequest?.filename ?? "nota.pdf"
         ) { _ in
-            exportDocument = nil
+            exportRequest = nil
         }
         .onChange(of: localViewModel.selectedNoteItemID) { _, newID in
             // Navigate internally inside this detached window when clicking subnotes, breadcrumbs, or [[wikilinks]]
