@@ -705,8 +705,8 @@ public struct UnifiedNoteEditorView: View {
     }
 
     public var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 14) {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
                 if let standalone = item.standaloneNote {
                     NoteBreadcrumbBar(
                         store: store,
@@ -728,6 +728,7 @@ public struct UnifiedNoteEditorView: View {
                     accentColor: accentColor,
                     availableWikiTargets: store.notes,
                     excludingNoteID: item.standaloneNote?.id,
+                    fillAvailableHeight: true,
                     onToggleChecklistLine: { lineIndex in
                         viewModel.toggleUnifiedNoteChecklistLine(at: lineIndex, for: item, in: store)
                     },
@@ -757,18 +758,21 @@ public struct UnifiedNoteEditorView: View {
                         }
                     }
                 )
-
-                SecondBrainConnectionsView(
-                    store: store,
-                    viewModel: viewModel,
-                    currentTitle: titleDraft,
-                    currentNote: item.standaloneNote,
-                    currentBlockID: item.agendaBlock?.id,
-                    accentColor: accentColor
-                )
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(22)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.horizontal, 22)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+
+            SecondBrainConnectionsView(
+                store: store,
+                viewModel: viewModel,
+                currentTitle: titleDraft,
+                currentNote: item.standaloneNote,
+                currentBlockID: item.agendaBlock?.id,
+                accentColor: accentColor,
+                isDockedDrawer: true
+            )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppTheme.canvasBackground)

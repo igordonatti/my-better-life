@@ -17,6 +17,7 @@ public struct RichNoteEditorView: View {
     public let accentColor: Color
     public let availableWikiTargets: [StandaloneNote]
     public let excludingNoteID: UUID?
+    public let fillAvailableHeight: Bool
     public let onToggleChecklistLine: (Int) -> Void
     public let onAttachImage: (_ data: Data, _ fileName: String) -> Void
     public let onRemoveAttachment: (BlockAttachment) -> Void
@@ -42,6 +43,7 @@ public struct RichNoteEditorView: View {
         accentColor: Color,
         availableWikiTargets: [StandaloneNote] = [],
         excludingNoteID: UUID? = nil,
+        fillAvailableHeight: Bool = false,
         onToggleChecklistLine: @escaping (Int) -> Void,
         onAttachImage: @escaping (_ data: Data, _ fileName: String) -> Void,
         onRemoveAttachment: @escaping (BlockAttachment) -> Void,
@@ -53,6 +55,7 @@ public struct RichNoteEditorView: View {
         self.accentColor = accentColor
         self.availableWikiTargets = availableWikiTargets
         self.excludingNoteID = excludingNoteID
+        self.fillAvailableHeight = fillAvailableHeight
         self.onToggleChecklistLine = onToggleChecklistLine
         self.onAttachImage = onAttachImage
         self.onRemoveAttachment = onRemoveAttachment
@@ -91,7 +94,14 @@ public struct RichNoteEditorView: View {
 
             Group {
                 if isRenderedPreview {
-                    formattedMarkdownView
+                    if fillAvailableHeight {
+                        ScrollView(.vertical) {
+                            formattedMarkdownView
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        formattedMarkdownView
+                    }
                 } else {
                     ZStack(alignment: .topLeading) {
                         if markdown.isEmpty {
@@ -108,6 +118,7 @@ public struct RichNoteEditorView: View {
                             text: $markdown,
                             attachments: attachments,
                             accentNSColor: NSColor(accentColor),
+                            fillAvailableHeight: fillAvailableHeight,
                             pendingFormatCommand: $pendingFormatCommand,
                             cursorState: cursorState,
                             onPasteImage: { imageData in
@@ -125,17 +136,25 @@ public struct RichNoteEditorView: View {
                                 }
                             }
                         )
-                        .frame(maxWidth: .infinity, minHeight: 300)
+                        .frame(
+                            maxWidth: .infinity,
+                            minHeight: fillAvailableHeight ? 220 : 360,
+                            maxHeight: fillAvailableHeight ? .infinity : nil
+                        )
                         #else
                         TextEditor(text: $markdown)
                             .font(.body)
                             .scrollContentBackground(.hidden)
-                            .frame(maxWidth: .infinity, minHeight: 280)
+                            .frame(
+                                maxWidth: .infinity,
+                                minHeight: fillAvailableHeight ? 220 : 320,
+                                maxHeight: fillAvailableHeight ? .infinity : nil
+                            )
                         #endif
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: fillAvailableHeight ? .infinity : nil, alignment: .topLeading)
             .overlay {
                 if isDropTargeted {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -148,9 +167,17 @@ public struct RichNoteEditorView: View {
             }
 
             if !isRenderedPreview && !galleryAttachments.isEmpty {
-                attachmentsGallery(for: galleryAttachments)
+                if fillAvailableHeight {
+                    ScrollView(.vertical) {
+                        attachmentsGallery(for: galleryAttachments)
+                    }
+                    .frame(maxHeight: 180)
+                } else {
+                    attachmentsGallery(for: galleryAttachments)
+                }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: fillAvailableHeight ? .infinity : nil, alignment: .topLeading)
         .onChange(of: attachments.map(\.id)) { _, _ in
             relocatePendingInsertedImagesIfNeeded()
         }
@@ -409,7 +436,7 @@ public struct RichNoteEditorView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 300, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: fillAvailableHeight ? 220 : 360, alignment: .topLeading)
         .padding(.vertical, 6)
         .padding(.horizontal, 2)
         .environment(\.openURL, OpenURLAction { url in
@@ -1195,17 +1222,29 @@ private final class CollapsedToggleTextAttachment: NSTextAttachment, MarkdownTok
 }
 
 private final class ConstrainedMarkdownScrollView: NSScrollView {
+    var fillsAvailableHeight: Bool = false
+
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: 360)
+        NSSize(
+            width: NSView.noIntrinsicMetric,
+            height: fillsAvailableHeight ? NSView.noIntrinsicMetric : 380
+        )
     }
 
     override func layout() {
         super.layout()
         if let textView = documentView as? NSTextView {
             let width = max(140, contentSize.width)
+            let minHeight = max(220, contentSize.height)
             let widthChanged = abs(textView.frame.width - width) > 0.5
             if widthChanged {
                 textView.frame.size.width = width
+            }
+            if abs(textView.minSize.height - minHeight) > 0.5 {
+                textView.minSize = NSSize(width: 0, height: minHeight)
+            }
+            if textView.frame.height < minHeight {
+                textView.frame.size.height = minHeight
             }
             textView.textContainer?.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
             if widthChanged, let storage = textView.textStorage, storage.length > 0 {
@@ -1222,6 +1261,7 @@ private struct LiveMarkdownMacTextView: NSViewRepresentable {
     @Binding var text: String
     let attachments: [BlockAttachment]
     let accentNSColor: NSColor
+    let fillAvailableHeight: Bool
     @Binding var pendingFormatCommand: PendingMarkdownFormat?
     let cursorState: EditorCursorState
     let onPasteImage: (Data) -> Void
@@ -1234,6 +1274,7 @@ private struct LiveMarkdownMacTextView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = ConstrainedMarkdownScrollView()
+        scrollView.fillsAvailableHeight = fillAvailableHeight
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
@@ -1241,6 +1282,10 @@ private struct LiveMarkdownMacTextView: NSViewRepresentable {
         scrollView.borderType = .noBorder
         scrollView.setContentHuggingPriority(.defaultLow, for: .horizontal)
         scrollView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        if fillAvailableHeight {
+            scrollView.setContentHuggingPriority(.defaultLow, for: .vertical)
+            scrollView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        }
 
         let textView = LiveMarkdownNSTextView()
         textView.delegate = context.coordinator
@@ -1281,6 +1326,11 @@ private struct LiveMarkdownMacTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
+        if let constrained = nsView as? ConstrainedMarkdownScrollView,
+           constrained.fillsAvailableHeight != fillAvailableHeight {
+            constrained.fillsAvailableHeight = fillAvailableHeight
+            constrained.invalidateIntrinsicContentSize()
+        }
         guard let textView = nsView.documentView as? LiveMarkdownNSTextView else { return }
         context.coordinator.parent = self
         textView.onPasteImage = onPasteImage

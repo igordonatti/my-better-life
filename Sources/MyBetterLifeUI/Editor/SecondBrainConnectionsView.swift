@@ -74,7 +74,9 @@ public struct SecondBrainConnectionsView: View {
     public let currentNote: StandaloneNote?
     public let currentBlockID: UUID?
     public let accentColor: Color
+    public let isDockedDrawer: Bool
 
+    @State private var isExpanded: Bool
     @State private var isCreatingSubnote: Bool = false
     @State private var newSubnoteTitle: String = ""
     #if os(macOS)
@@ -87,7 +89,9 @@ public struct SecondBrainConnectionsView: View {
         currentTitle: String,
         currentNote: StandaloneNote?,
         currentBlockID: UUID? = nil,
-        accentColor: Color
+        accentColor: Color,
+        isDockedDrawer: Bool = false,
+        startExpanded: Bool = false
     ) {
         self.store = store
         self.viewModel = viewModel
@@ -95,6 +99,8 @@ public struct SecondBrainConnectionsView: View {
         self.currentNote = currentNote
         self.currentBlockID = currentBlockID
         self.accentColor = accentColor
+        self.isDockedDrawer = isDockedDrawer
+        self._isExpanded = State(initialValue: startExpanded)
     }
 
     private var childSubnotes: [StandaloneNote] {
@@ -123,44 +129,170 @@ public struct SecondBrainConnectionsView: View {
         return SecondBrainEngine.extractWikiLinks(from: md)
     }
 
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Divider()
+    private var hasAnyConnections: Bool {
+        !childSubnotes.isEmpty || !outgoingWikiLinks.isEmpty || !backlinks.isEmpty || !sessions.isEmpty
+    }
 
+    private var shouldShowPanel: Bool {
+        currentNote != nil || hasAnyConnections
+    }
+
+    public var body: some View {
+        if shouldShowPanel {
+            VStack(alignment: .leading, spacing: 0) {
+                if isDockedDrawer {
+                    Rectangle()
+                        .fill(AppTheme.hairline.opacity(0.8))
+                        .frame(height: 0.75)
+                } else {
+                    Divider()
+                        .padding(.bottom, 6)
+                }
+
+                connectionsHeaderBar
+
+                if isExpanded {
+                    if isDockedDrawer {
+                        Divider()
+                            .opacity(0.5)
+
+                        ScrollView(.vertical) {
+                            expandedConnectionsContent
+                                .padding(.horizontal, 22)
+                                .padding(.vertical, 12)
+                        }
+                        .frame(maxHeight: 240)
+                    } else {
+                        expandedConnectionsContent
+                            .padding(.top, 10)
+                    }
+                }
+            }
+            .background(isDockedDrawer ? AppTheme.secondarySurface.opacity(0.32) : Color.clear)
+            .padding(.top, isDockedDrawer ? 0 : 8)
+            .onChange(of: currentNote?.id) { _, _ in
+                isCreatingSubnote = false
+                newSubnoteTitle = ""
+            }
+            .onChange(of: currentBlockID) { _, _ in
+                isCreatingSubnote = false
+                newSubnoteTitle = ""
+            }
+        }
+    }
+
+    private var connectionsHeaderBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    isExpanded.toggle()
+                    if !isExpanded {
+                        isCreatingSubnote = false
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: isDockedDrawer ? (isExpanded ? "chevron.down" : "chevron.up") : (isExpanded ? "chevron.down" : "chevron.right"))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
+
+                    if hasAnyConnections {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                if !childSubnotes.isEmpty {
+                                    summaryMetricChip(
+                                        icon: "doc.on.doc",
+                                        label: "Subnotas",
+                                        count: childSubnotes.count,
+                                        tint: accentColor
+                                    )
+                                }
+                                if !outgoingWikiLinks.isEmpty {
+                                    summaryMetricChip(
+                                        icon: "link",
+                                        label: "Citações",
+                                        count: outgoingWikiLinks.count,
+                                        tint: accentColor
+                                    )
+                                }
+                                if !backlinks.isEmpty {
+                                    summaryMetricChip(
+                                        icon: "point.3.connected.trianglepath.dotted",
+                                        label: "Mencionado em",
+                                        count: backlinks.count,
+                                        tint: .secondary
+                                    )
+                                }
+                                if !sessions.isEmpty {
+                                    summaryMetricChip(
+                                        icon: "calendar",
+                                        label: "Sessões",
+                                        count: sessions.count,
+                                        tint: .secondary
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Label("Subnotas e conexões", systemImage: "point.3.connected.trianglepath.dotted")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(isExpanded ? "Recolher subnotas e conexões" : "Expandir subnotas e conexões")
+
+            if currentNote != nil {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        if !isExpanded {
+                            isExpanded = true
+                            isCreatingSubnote = true
+                        } else {
+                            isCreatingSubnote.toggle()
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                            .font(.caption2.weight(.bold))
+                        Text("Subnota")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(accentColor)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(accentColor.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, isDockedDrawer ? 22 : 0)
+        .padding(.vertical, isDockedDrawer ? 9 : 4)
+    }
+
+    private func summaryMetricChip(icon: String, label: String, count: Int, tint: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(tint)
+            Text("\(label) (\(count))")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private var expandedConnectionsContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
             // 1. Subnotes section (child pages nested inside this parent note)
             if let parentNote = currentNote {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Label(
-                            childSubnotes.isEmpty ? "Subnotas" : "Subnotas (\(childSubnotes.count))",
-                            systemImage: "doc.on.doc"
-                        )
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .textCase(.uppercase)
-                        .tracking(0.4)
-
-                        Spacer()
-
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.15)) {
-                                isCreatingSubnote.toggle()
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "plus")
-                                    .font(.caption2.weight(.bold))
-                                Text("Subnota")
-                                    .font(.caption.weight(.semibold))
-                            }
-                            .foregroundStyle(accentColor)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(accentColor.opacity(0.12), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-
                     if isCreatingSubnote {
                         HStack(spacing: 8) {
                             TextField("Nome da nova subnota (ex.: SLO & Error Budget)…", text: $newSubnoteTitle)
@@ -177,11 +309,21 @@ public struct SecondBrainConnectionsView: View {
                     }
 
                     if !childSubnotes.isEmpty {
+                        Label("Subnotas (\(childSubnotes.count))", systemImage: "doc.on.doc")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .textCase(.uppercase)
+                            .tracking(0.4)
+
                         VStack(spacing: 6) {
                             ForEach(childSubnotes) { child in
                                 subnoteCard(child)
                             }
                         }
+                    } else if !isCreatingSubnote && outgoingWikiLinks.isEmpty && backlinks.isEmpty && sessions.isEmpty {
+                        Text("Nenhuma subnota ou citação ainda. Use + Subnota ou digite [[ para conectar notas.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
                     }
                 }
             }
@@ -310,7 +452,6 @@ public struct SecondBrainConnectionsView: View {
                 }
             }
         }
-        .padding(.top, 8)
     }
 
     private func subnoteCard(_ child: StandaloneNote) -> some View {
