@@ -413,7 +413,7 @@ public struct MyBetterLifeRootView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Anterior")
+                .help("Anterior (←)")
 
                 Button {
                     viewModel.stepDate(by: 1)
@@ -424,7 +424,7 @@ public struct MyBetterLifeRootView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Próximo")
+                .help("Próximo (→)")
             }
 
             Picker("Visualização", selection: $viewModel.viewMode) {
@@ -844,6 +844,7 @@ public struct MyBetterLifeRootView: View {
                             } label: {
                                 Image(systemName: "calendar")
                             }
+                            .help(L10n.calendarSection)
                         }
                         ToolbarItem(placement: .topBarLeading) {
                             Button {
@@ -859,6 +860,7 @@ public struct MyBetterLifeRootView: View {
                                         }
                                     }
                             }
+                            .help(L10n.profileSettingsTitle)
                             .accessibilityLabel(L10n.profileSettingsTitle)
                         }
                         agendaToolbarContent
@@ -913,6 +915,7 @@ public struct MyBetterLifeRootView: View {
                             } label: {
                                 Image(systemName: "xmark")
                             }
+                            .help(L10n.close)
                             .accessibilityLabel(L10n.close)
                         }
                     }
@@ -1318,6 +1321,7 @@ public struct MyBetterLifeRootView: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .help("Dispensar aviso")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -1559,6 +1563,7 @@ public struct MyBetterLifeRootView: View {
                 } label: {
                     Image(systemName: "chevron.left")
                 }
+                .help("Anterior")
 
                 Button(L10n.today) {
                     viewModel.goToToday()
@@ -1569,6 +1574,7 @@ public struct MyBetterLifeRootView: View {
                 } label: {
                     Image(systemName: "chevron.right")
                 }
+                .help("Próximo")
             }
 
             Picker("Visualização", selection: $viewModel.viewMode) {

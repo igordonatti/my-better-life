@@ -73,6 +73,7 @@ public struct MiniMonthCalendarView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help("Mês anterior")
 
                     Button {
                         shiftMonth(by: 1)
@@ -83,6 +84,7 @@ public struct MiniMonthCalendarView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help("Próximo mês")
                 }
                 .foregroundStyle(.secondary)
             }

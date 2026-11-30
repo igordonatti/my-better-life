@@ -217,6 +217,7 @@ public struct SecondBrainConnectionsView: View {
                             .background(accentColor.opacity(0.10), in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        .help("Abrir nota citada (cria se não existir)")
                     }
                 }
             }
@@ -302,6 +303,7 @@ public struct SecondBrainConnectionsView: View {
                                     .background(AppTheme.secondarySurface.opacity(0.8), in: Capsule())
                                 }
                                 .buttonStyle(.plain)
+                                .help("Abrir sessão na agenda")
                             }
                         }
                     }

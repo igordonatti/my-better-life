@@ -186,6 +186,7 @@ public struct AllDayStripView: View {
                     .foregroundStyle(occ.isCompleted ? accent : accent.opacity(0.8))
             }
             .buttonStyle(.plain)
+            .help(occ.isCompleted ? "Desmarcar conclusão" : L10n.markCompleted)
 
             Text(occ.title.isEmpty ? L10n.untitledBlock : occ.title)
                 .font(.caption.weight(.semibold))

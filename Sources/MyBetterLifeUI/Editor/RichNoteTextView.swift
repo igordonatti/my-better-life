@@ -228,7 +228,7 @@ public struct RichNoteEditorView: View {
                         isFileImporterPresented = true
                     }
 
-                    toolbarButton(systemImage: "doc.on.clipboard", help: "Colar imagem do clipboard") {
+                    toolbarButton(systemImage: "doc.on.clipboard", help: "Colar imagem do clipboard (⌘V)") {
                         #if os(macOS)
                         if let imgData = NoteClipboardImage.imageData(from: NSPasteboard.general) {
                             attachImageAtCursor(imgData, fileName: "colado-\(Int(Date().timeIntervalSince1970)).png")
@@ -640,6 +640,7 @@ public struct RichNoteEditorView: View {
                             .padding(6)
                     }
                     .buttonStyle(.plain)
+                    .help("Remover imagem")
                 }
             }
             if !caption.isEmpty {
@@ -721,6 +722,7 @@ public struct RichNoteEditorView: View {
                                 .padding(6)
                         }
                         .buttonStyle(.plain)
+                        .help("Remover imagem")
                     }
                 }
             }

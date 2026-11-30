@@ -189,6 +189,7 @@ public struct InAppReminderBannerView: View {
                     .foregroundStyle(.tertiary)
             }
             .buttonStyle(.plain)
+            .help("Dispensar lembrete")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

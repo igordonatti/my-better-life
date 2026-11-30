@@ -127,7 +127,7 @@ public struct BlockInspectorView: View {
                     .foregroundStyle(occurrence.isCompleted ? accentColor : .secondary)
             }
             .buttonStyle(.plain)
-            .help(L10n.markCompleted)
+            .help(occurrence.isCompleted ? "Desmarcar conclusão" : L10n.markCompleted)
 
             TextField(L10n.titlePlaceholder, text: $titleDraft)
                 .font(.title3.weight(.semibold))
@@ -245,6 +245,7 @@ public struct BlockInspectorView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
+                .help("Fechar editor")
             }
         }
     }

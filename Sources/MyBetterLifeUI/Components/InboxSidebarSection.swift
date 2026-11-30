@@ -137,6 +137,7 @@ public struct InboxSidebarSection: View {
                     .foregroundStyle(item.isCompleted ? color : .secondary)
             }
             .buttonStyle(.plain)
+            .help(item.isCompleted ? "Desmarcar conclusão" : L10n.markCompleted)
 
             Text(item.title)
                 .font(.caption.weight(.medium))
