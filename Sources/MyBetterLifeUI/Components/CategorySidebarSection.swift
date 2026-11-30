@@ -182,6 +182,7 @@ public struct CategoryEditorSheet: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .help("Usar esta cor")
                         }
                     }
                     .padding(.vertical, 6)
@@ -205,6 +206,7 @@ public struct CategoryEditorSheet: View {
                                     }
                             }
                             .buttonStyle(.plain)
+                            .help("Usar este ícone")
                         }
                     }
                     .padding(.vertical, 6)

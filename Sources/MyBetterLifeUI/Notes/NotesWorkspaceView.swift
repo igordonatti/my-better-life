@@ -244,7 +244,7 @@ public struct NotesWorkspaceView: View {
                     .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .buttonStyle(.plain)
-            .help(L10n.newNote)
+            .help("\(L10n.newNote) (⌘N)")
         }
         .padding(.horizontal, 14)
         .padding(.top, 12)
@@ -270,6 +270,7 @@ public struct NotesWorkspaceView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .help("Limpar busca")
                 }
             }
             .padding(.horizontal, 9)
@@ -311,6 +312,7 @@ public struct NotesWorkspaceView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .help(viewModel.notesFilterByDay ? "Remover filtro por dia" : "Mostrar só notas do dia selecionado")
 
                 if viewModel.selectedCategoryFilterID != nil,
                    let cat = store.category(for: viewModel.selectedCategoryFilterID) {
@@ -332,6 +334,7 @@ public struct NotesWorkspaceView: View {
                         .background(Color(hex: cat.colorHex).opacity(0.14), in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .help("Remover filtro de categoria")
                 }
 
                 Spacer()
@@ -394,6 +397,7 @@ public struct NotesWorkspaceView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .help(isCollapsed ? "Expandir subnotas" : "Recolher subnotas")
                     }
 
                     if item.isGlobal {
@@ -835,7 +839,7 @@ public struct UnifiedNoteEditorView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Abrir em nova janela independente (estilo Slack)")
+                    .help("Abrir em nova janela independente, estilo Slack (⌘⇧O)")
                 }
                 #endif
 

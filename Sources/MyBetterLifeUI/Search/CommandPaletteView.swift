@@ -151,6 +151,7 @@ public struct CommandPaletteView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .help("Limpar busca")
                 }
             } else {
                 Image(systemName: "magnifyingglass")
@@ -173,6 +174,7 @@ public struct CommandPaletteView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .help("Limpar busca")
                 }
             }
 
@@ -191,6 +193,7 @@ public struct CommandPaletteView: View {
                     .background(AppTheme.secondarySurface, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             }
             .buttonStyle(.plain)
+            .help(isPickingTheme ? "Voltar à paleta (Esc)" : "Fechar (Esc)")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)

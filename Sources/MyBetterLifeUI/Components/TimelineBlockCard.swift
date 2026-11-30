@@ -64,6 +64,7 @@ public struct TimelineBlockCard: View {
                                 .foregroundStyle(occurrence.isCompleted ? accent : accent.opacity(0.85))
                         }
                         .buttonStyle(.plain)
+                        .help(occurrence.isCompleted ? "Desmarcar conclusão" : L10n.markCompleted)
                     }
 
                     Text(occurrence.title.isEmpty ? L10n.untitledBlock : occurrence.title)

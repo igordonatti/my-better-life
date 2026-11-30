@@ -49,6 +49,7 @@ public struct GlobalSearchView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
+                        .help("Limpar busca")
                     }
                 }
                 .padding(.horizontal, 14)

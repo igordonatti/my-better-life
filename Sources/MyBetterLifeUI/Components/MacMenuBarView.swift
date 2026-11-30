@@ -285,6 +285,7 @@ public struct MacMenuBarPopoverView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(quickInboxText.trimmingCharacters(in: .whitespaces).isEmpty)
+                .help("Enviar para a Inbox (↩)")
             }
 
             if let msg = justCapturedMessage {

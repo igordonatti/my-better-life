@@ -289,6 +289,7 @@ public struct DailyRoutineCardContent: View {
                     .foregroundStyle(isCompleted ? color : .secondary)
             }
             .buttonStyle(.plain)
+            .help(isCompleted ? "Desmarcar conclusão" : L10n.markCompleted)
 
             if isEditing {
                 TextField("", text: $editingTitle)
