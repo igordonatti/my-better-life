@@ -84,4 +84,69 @@ struct CommandPaletteEngineTests {
             return false
         }))
     }
+
+    @Test("Featured empty-query palette includes Mudar tema quick action")
+    func emptyQueryIncludesChangeThemeAction() {
+        let ref = makeDate(year: 2026, month: 11, day: 23)
+        let results = CommandPaletteEngine.results(
+            query: "",
+            blocks: [],
+            seriesList: [],
+            notes: [],
+            inboxItems: [],
+            categories: [],
+            referenceDate: ref,
+            calendar: fixedCalendar
+        )
+
+        #expect(results.contains(where: { item in
+            if case .action(.changeTheme) = item.payload {
+                return item.title == "Mudar tema" && item.systemImage == "paintbrush.fill"
+            }
+            return false
+        }))
+    }
+
+    @Test("Searching 'mudar tema' or 'trocar tema' returns .changeTheme and all theme presets")
+    func mudarAndTrocarTemaQueriesReturnActionAndPresets() {
+        let ref = makeDate(year: 2026, month: 11, day: 23)
+
+        for query in ["mudar tema", "trocar tema"] {
+            let results = CommandPaletteEngine.results(
+                query: query,
+                blocks: [],
+                seriesList: [],
+                notes: [],
+                inboxItems: [],
+                categories: [],
+                referenceDate: ref,
+                calendar: fixedCalendar
+            )
+
+            #expect(results.contains(where: { item in
+                if case .action(.changeTheme) = item.payload { return true }
+                return false
+            }))
+
+            let matchedThemes = results.compactMap { item -> AppThemePreset? in
+                if case .selectTheme(let preset) = item.payload { return preset }
+                return nil
+            }
+            #expect(matchedThemes.count == AppThemePreset.allCases.count)
+        }
+    }
+
+    @Test("themeItems returns all presets for empty query and filters by keyword")
+    func themePickerItemsFilterCorrectly() {
+        let allItems = CommandPaletteEngine.themeItems()
+        #expect(allItems.count == AppThemePreset.allCases.count)
+
+        let nordItems = CommandPaletteEngine.themeItems(query: "nord")
+        #expect(nordItems.count == 1)
+        if case .selectTheme(.nord) = nordItems.first?.payload {
+            // Expected
+        } else {
+            Issue.record("Expected .nord theme preset for query 'nord'")
+        }
+    }
 }

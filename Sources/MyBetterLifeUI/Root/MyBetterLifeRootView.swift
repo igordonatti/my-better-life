@@ -1440,6 +1440,9 @@ public struct MyBetterLifeRootView: View {
                 viewModel.selectedSection = .agenda
             case .openNotes:
                 viewModel.selectedSection = .notes
+            case .changeTheme:
+                // Handled inline by CommandPaletteView's interactive theme picker.
+                break
             case .openSettings:
                 isProfileSettingsPresented = true
             }

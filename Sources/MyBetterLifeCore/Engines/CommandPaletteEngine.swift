@@ -12,6 +12,7 @@ public enum PaletteQuickAction: String, CaseIterable, Identifiable, Sendable {
     case focusCurrentOrSelectedBlock
     case openAgenda
     case openNotes
+    case changeTheme
     case openSettings
 
     public var id: String { rawValue }
@@ -28,6 +29,7 @@ public enum PaletteQuickAction: String, CaseIterable, Identifiable, Sendable {
         case .focusCurrentOrSelectedBlock: return "Iniciar Modo Foco no bloco atual"
         case .openAgenda: return "Ir para Agenda"
         case .openNotes: return "Ir para Notas"
+        case .changeTheme: return "Mudar tema"
         case .openSettings: return "Perfil & Configurações"
         }
     }
@@ -44,6 +46,7 @@ public enum PaletteQuickAction: String, CaseIterable, Identifiable, Sendable {
         case .focusCurrentOrSelectedBlock: return "Ativar timer de foco no bloco em andamento"
         case .openAgenda: return "Linha do tempo diária e semanal"
         case .openNotes: return "Notas avulsas e Blocos Globais"
+        case .changeTheme: return "Escolher entre os 8 temas de aparência"
         case .openSettings: return "Nome do perfil, versão e atualizações"
         }
     }
@@ -60,6 +63,7 @@ public enum PaletteQuickAction: String, CaseIterable, Identifiable, Sendable {
         case .focusCurrentOrSelectedBlock: return "timer"
         case .openAgenda: return "calendar"
         case .openNotes: return "doc.text"
+        case .changeTheme: return "paintbrush.fill"
         case .openSettings: return "gearshape"
         }
     }
@@ -85,6 +89,7 @@ public enum PaletteQuickAction: String, CaseIterable, Identifiable, Sendable {
         case .focusCurrentOrSelectedBlock: return ["foco", "focus", "pomodoro", "timer", "cronometro"]
         case .openAgenda: return ["agenda", "calendario", "timeline"]
         case .openNotes: return ["notas", "notes", "documentos"]
+        case .changeTheme: return ["tema", "theme", "aparencia", "escuro", "claro", "dark", "light", "cor", "cores", "paleta", "mudar", "trocar"]
         case .openSettings: return ["perfil", "configuracoes", "ajustes", "preferencias", "versao", "atualizacao", "update", "settings"]
         }
     }
@@ -172,6 +177,7 @@ public enum CommandPaletteEngine {
                 .toggleSplitDay,
                 .newGlobalBlock,
                 .openNotes,
+                .changeTheme,
                 .openSettings
             ]
             for action in featuredActions {
@@ -270,9 +276,12 @@ public enum CommandPaletteEngine {
             }
         }
 
-        // 2b. Curated Themes matching tokens (e.g. "tema", "nord", "papel", "oled", "meia-noite")
+        // 2b. Curated Themes matching tokens (e.g. "tema", "nord", "papel", "oled", "meia-noite", "mudar tema")
         for preset in AppThemePreset.allCases {
-            let haystack = fold(preset.displayName + " " + preset.subtitle + " " + preset.searchKeywords.joined(separator: " "))
+            let haystack = fold(
+                preset.displayName + " " + preset.subtitle + " " +
+                preset.searchKeywords.joined(separator: " ") + " mudar trocar alterar escolher aparencia"
+            )
             if tokens.allSatisfy({ haystack.contains($0) }) {
                 items.append(PaletteItem(
                     id: "theme-\(preset.id)",
@@ -363,6 +372,35 @@ public enum CommandPaletteEngine {
         ))
 
         return items
+    }
+
+    /// Returns the curated theme presets filtered by an optional search query,
+    /// used by the interactive theme-picker mode inside the `⌘K` Command Palette.
+    public static func themeItems(query: String = "") -> [PaletteItem] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tokens = fold(trimmed)
+            .split(whereSeparator: { $0.isWhitespace })
+            .map(String.init)
+
+        return AppThemePreset.allCases.compactMap { preset in
+            if !tokens.isEmpty {
+                let haystack = fold(
+                    preset.displayName + " " + preset.subtitle + " " +
+                    preset.searchKeywords.joined(separator: " ")
+                )
+                guard tokens.allSatisfy({ haystack.contains($0) }) else { return nil }
+            }
+            return PaletteItem(
+                id: "theme-picker-\(preset.id)",
+                section: .themes,
+                title: preset.displayName,
+                subtitle: preset.subtitle,
+                systemImage: "paintbrush.fill",
+                accentHex: preset.accentHex,
+                trailingBadge: preset.appearanceMode == .dark ? "Escuro" : (preset.appearanceMode == .light ? "Claro" : "Auto"),
+                payload: .selectTheme(preset)
+            )
+        }
     }
 
     /// Parses common Portuguese natural-language date intents into start-of-day dates.

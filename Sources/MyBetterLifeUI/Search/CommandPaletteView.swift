@@ -14,6 +14,8 @@ public struct CommandPaletteView: View {
 
     @FocusState private var isSearchFocused: Bool
     @State private var selectedIndex: Int = 0
+    @State private var isPickingTheme: Bool = false
+    @State private var themeQuery: String = ""
 
     public init(
         store: PlannerStore,
@@ -26,6 +28,9 @@ public struct CommandPaletteView: View {
     }
 
     private var items: [PaletteItem] {
+        if isPickingTheme {
+            return CommandPaletteEngine.themeItems(query: themeQuery)
+        }
         #if os(macOS)
         let includeSplit = true
         #else
@@ -83,14 +88,27 @@ public struct CommandPaletteView: View {
             return .handled
         }
         .onKeyPress(.escape) {
-            dismiss()
+            if isPickingTheme {
+                exitThemePicker()
+            } else {
+                dismiss()
+            }
             return .handled
         }
         #endif
         .onChange(of: query) { _, _ in
-            selectedIndex = 0
+            if !isPickingTheme {
+                selectedIndex = 0
+            }
+        }
+        .onChange(of: themeQuery) { _, _ in
+            if isPickingTheme {
+                selectedIndex = 0
+            }
         }
         .onAppear {
+            isPickingTheme = false
+            themeQuery = ""
             selectedIndex = 0
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
                 isSearchFocused = true
@@ -100,32 +118,72 @@ public struct CommandPaletteView: View {
 
     private var searchHeader: some View {
         HStack(spacing: 11) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.secondary)
-
-            TextField(L10n.commandPalettePlaceholder, text: $query)
-                .textFieldStyle(.plain)
-                .font(.system(size: 15))
-                .focused($isSearchFocused)
-                .onSubmit {
-                    executeSelected()
-                }
-
-            if !query.isEmpty {
+            if isPickingTheme {
                 Button {
-                    query = ""
+                    exitThemePicker()
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .background(AppTheme.secondarySurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .help("Voltar à paleta (Esc)")
+
+                Image(systemName: "paintbrush.fill")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+
+                TextField("Filtrar temas (Nord, Papel, OLED, Floresta...)", text: $themeQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 15))
+                    .focused($isSearchFocused)
+                    .onSubmit {
+                        executeSelected()
+                    }
+
+                if !themeQuery.isEmpty {
+                    Button {
+                        themeQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                TextField(L10n.commandPalettePlaceholder, text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 15))
+                    .focused($isSearchFocused)
+                    .onSubmit {
+                        executeSelected()
+                    }
+
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
 
             Button {
-                dismiss()
+                if isPickingTheme {
+                    exitThemePicker()
+                } else {
+                    dismiss()
+                }
             } label: {
-                Text("esc")
+                Text(isPickingTheme ? "voltar" : "esc")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
@@ -144,9 +202,13 @@ public struct CommandPaletteView: View {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if items.isEmpty {
                         ContentUnavailableView(
-                            L10n.searchEmpty,
-                            systemImage: "doc.text.magnifyingglass",
-                            description: Text("Tente uma palavra, data (ex.: \"amanhã\", \"sexta\") ou ação.")
+                            isPickingTheme ? "Nenhum tema encontrado" : L10n.searchEmpty,
+                            systemImage: isPickingTheme ? "paintbrush" : "doc.text.magnifyingglass",
+                            description: Text(
+                                isPickingTheme
+                                    ? "Tente \"Nord\", \"Papel\", \"Floresta\", \"OLED\" ou \"Claro\"."
+                                    : "Tente uma palavra, data (ex.: \"amanhã\", \"sexta\") ou ação."
+                            )
                         )
                         .padding(.vertical, 40)
                     } else {
@@ -190,16 +252,39 @@ public struct CommandPaletteView: View {
     private func paletteRow(item: PaletteItem, isSelected: Bool) -> some View {
         let iconColor: Color = item.accentHex.map { Color(hex: $0) }
             ?? (item.section == .dates ? Color.accentColor : .secondary)
+        let activeThemePreset: AppThemePreset? = {
+            if case .selectTheme(let preset) = item.payload {
+                return preset
+            }
+            return nil
+        }()
+        let isCurrentTheme = activeThemePreset != nil && activeThemePreset == AppThemeManager.shared.selectedTheme
 
         return HStack(spacing: 11) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isSelected ? iconColor.opacity(0.20) : AppTheme.secondarySurface)
-                    .frame(width: 28, height: 28)
+            if let preset = activeThemePreset {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color(hex: preset.canvasHex))
+                        .frame(width: 28, height: 28)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(Color(hex: preset.hairlineHex), lineWidth: 1)
+                        }
 
-                Image(systemName: item.systemImage)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isSelected ? iconColor : iconColor.opacity(0.85))
+                    Circle()
+                        .fill(Color(hex: preset.accentHex))
+                        .frame(width: 11, height: 11)
+                }
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isSelected ? iconColor.opacity(0.20) : AppTheme.secondarySurface)
+                        .frame(width: 28, height: 28)
+
+                    Image(systemName: item.systemImage)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isSelected ? iconColor : iconColor.opacity(0.85))
+                }
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -217,6 +302,22 @@ public struct CommandPaletteView: View {
             }
 
             Spacer(minLength: 8)
+
+            if isCurrentTheme {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("Ativo")
+                        .font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(Color.accentColor)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(
+                    Color.accentColor.opacity(0.14),
+                    in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                )
+            }
 
             if let badge = item.trailingBadge {
                 Text(badge)
@@ -246,10 +347,10 @@ public struct CommandPaletteView: View {
     private var keyboardHintsFooter: some View {
         HStack(spacing: 14) {
             hintChip(keys: "↑↓", label: "Navegar")
-            hintChip(keys: "↵", label: "Abrir / Executar")
-            hintChip(keys: "esc", label: "Fechar")
+            hintChip(keys: "↵", label: isPickingTheme ? "Aplicar tema" : "Abrir / Executar")
+            hintChip(keys: "esc", label: isPickingTheme ? "Voltar" : "Fechar")
             Spacer()
-            Text("Dica: digite \"amanhã\", \"sexta\" ou \"25/11\"")
+            Text(isPickingTheme ? "\(AppThemePreset.allCases.count) temas disponíveis" : "Dica: digite \"amanhã\", \"sexta\" ou \"25/11\"")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
@@ -285,7 +386,26 @@ public struct CommandPaletteView: View {
     }
 
     private func executeItem(_ item: PaletteItem) {
+        if case .action(.changeTheme) = item.payload {
+            enterThemePicker()
+            return
+        }
         onSelectItem(item)
         dismiss()
+    }
+
+    private func enterThemePicker() {
+        themeQuery = ""
+        isPickingTheme = true
+        let current = AppThemeManager.shared.selectedTheme
+        selectedIndex = AppThemePreset.allCases.firstIndex(of: current) ?? 0
+        isSearchFocused = true
+    }
+
+    private func exitThemePicker() {
+        isPickingTheme = false
+        themeQuery = ""
+        selectedIndex = 0
+        isSearchFocused = true
     }
 }
