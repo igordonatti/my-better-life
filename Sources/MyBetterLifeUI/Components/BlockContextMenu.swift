@@ -1,6 +1,27 @@
 import SwiftUI
 import MyBetterLifeCore
 
+/// Opens the template editor of a recurring series. Injected once by the root view so any
+/// block context menu can offer "Editar template" without threading extra callbacks.
+public struct SeriesTemplateEditorOpener: Sendable {
+    public let open: @MainActor @Sendable (UUID) -> Void
+
+    public init(open: @escaping @MainActor @Sendable (UUID) -> Void) {
+        self.open = open
+    }
+}
+
+private struct SeriesTemplateEditorOpenerKey: EnvironmentKey {
+    static let defaultValue: SeriesTemplateEditorOpener? = nil
+}
+
+extension EnvironmentValues {
+    public var seriesTemplateEditorOpener: SeriesTemplateEditorOpener? {
+        get { self[SeriesTemplateEditorOpenerKey.self] }
+        set { self[SeriesTemplateEditorOpenerKey.self] = newValue }
+    }
+}
+
 /// Reusable right-click context menu for any block on the Day Timeline, All-Day strip, or Week View:
 /// - Repeat submenu (Weekdays Mon–Fri, Daily, Choose days…, Stop repeating)
 /// - Global Block actions (Make Global, Link to existing Global Block, Unlink)
@@ -22,6 +43,8 @@ public struct BlockContextMenuContent: View {
     public let onLinkToGlobal: (StandaloneNote) -> Void
     public let onUnlinkGlobal: () -> Void
     public let onDelete: () -> Void
+
+    @Environment(\.seriesTemplateEditorOpener) private var seriesTemplateEditorOpener
 
     public init(
         occurrence: DayOccurrence,
@@ -160,6 +183,14 @@ public struct BlockContextMenuContent: View {
                 occurrence.isRecurring ? "Repetir (\(occurrence.series?.ruleType.displayName ?? "Ativo"))" : "Repetir pela semana",
                 systemImage: "repeat"
             )
+        }
+
+        if let series = occurrence.series, let seriesTemplateEditorOpener {
+            Button {
+                seriesTemplateEditorOpener.open(series.id)
+            } label: {
+                Label("Editar template", systemImage: "square.and.pencil")
+            }
         }
 
         if occurrence.isGlobalLinked {

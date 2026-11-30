@@ -333,6 +333,18 @@ public struct BlockInspectorView: View {
 
                 Spacer()
 
+                if !isDetachedWindow {
+                    Button {
+                        viewModel.openSeriesTemplateEditor(seriesID: series.id)
+                    } label: {
+                        Label("Editar template", systemImage: "square.and.pencil")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Edita o conteúdo herdado pelos próximos dias ainda não editados")
+                }
+
                 Button {
                     viewModel.applyNoteAsSeriesTemplate(for: occurrence, in: store)
                     templateSavedFeedback = true

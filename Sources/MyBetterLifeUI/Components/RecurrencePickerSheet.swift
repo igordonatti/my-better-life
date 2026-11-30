@@ -7,6 +7,8 @@ public struct RecurrencePickerSheet: View {
 
     public let initialRule: RecurrenceRuleType?
     public let initialMask: WeekdayMask
+    /// When `false` (e.g. editing a recurring template), the "repeat" toggle is hidden and the rule stays enabled.
+    public let allowsDisabling: Bool
     public let onSave: (RecurrenceRuleType?, WeekdayMask) -> Void
 
     @State private var isEnabled: Bool
@@ -16,12 +18,14 @@ public struct RecurrencePickerSheet: View {
     public init(
         initialRule: RecurrenceRuleType?,
         initialMask: WeekdayMask,
+        allowsDisabling: Bool = true,
         onSave: @escaping (RecurrenceRuleType?, WeekdayMask) -> Void
     ) {
         self.initialRule = initialRule
         self.initialMask = initialMask
+        self.allowsDisabling = allowsDisabling
         self.onSave = onSave
-        _isEnabled = State(initialValue: initialRule != nil)
+        _isEnabled = State(initialValue: initialRule != nil || !allowsDisabling)
         _ruleType = State(initialValue: initialRule ?? .weekdays)
         _selectedWeekdays = State(initialValue: initialMask.isEmpty ? .weekdays : initialMask)
     }
@@ -29,10 +33,12 @@ public struct RecurrencePickerSheet: View {
     public var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Toggle("Repetir este bloco", isOn: $isEnabled)
-                } footer: {
-                    Text("O conteúdo atual vira um template herdado. O que você escrever ou marcar em cada dia ficará salvo apenas naquele dia.")
+                if allowsDisabling {
+                    Section {
+                        Toggle("Repetir este bloco", isOn: $isEnabled)
+                    } footer: {
+                        Text("O conteúdo atual vira um template herdado. O que você escrever ou marcar em cada dia ficará salvo apenas naquele dia.")
+                    }
                 }
 
                 if isEnabled {

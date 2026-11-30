@@ -152,6 +152,12 @@ public struct MyBetterLifeRootView: View {
                 )
             }
         }
+        .sheet(item: $viewModel.seriesTemplateEditorTarget) { target in
+            SeriesTemplateEditorSheet(store: store, seriesID: target.seriesID, viewModel: viewModel)
+        }
+        .environment(\.seriesTemplateEditorOpener, SeriesTemplateEditorOpener { [viewModel] seriesID in
+            viewModel.openSeriesTemplateEditor(seriesID: seriesID)
+        })
         #if os(macOS)
         .background(
             MacKeyboardShortcutsMonitor(
@@ -960,6 +966,11 @@ public struct MyBetterLifeRootView: View {
                 )
 
                 GlobalBlocksSidebarSection(
+                    store: store,
+                    viewModel: viewModel
+                )
+
+                RecurringTemplatesSidebarSection(
                     store: store,
                     viewModel: viewModel
                 )
