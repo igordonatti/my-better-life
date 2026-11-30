@@ -147,11 +147,85 @@ public struct PaletteItem: Identifiable, Sendable {
     }
 }
 
+/// A single item paired with its contiguous visual index (`0..<count`) in the Command Palette.
+public struct PaletteDisplayEntry: Identifiable, Sendable {
+    public let index: Int
+    public let item: PaletteItem
+
+    public var id: String { item.id }
+
+    public init(index: Int, item: PaletteItem) {
+        self.index = index
+        self.item = item
+    }
+}
+
+/// A visual section of Command Palette entries in display order.
+public struct PaletteDisplaySection: Identifiable, Sendable {
+    public let section: PaletteSectionKind
+    public let entries: [PaletteDisplayEntry]
+
+    public var id: PaletteSectionKind { section }
+
+    public init(section: PaletteSectionKind, entries: [PaletteDisplayEntry]) {
+        self.section = section
+        self.entries = entries
+    }
+}
+
 /// Pure, fast engine powering the `⌘K` Command Palette:
 /// - Portuguese natural-language date jump parsing ("hoje", "amanha", "sexta", "25/11", "+3")
 /// - Fuzzy / diacritic-insensitive quick actions
 /// - Prioritized Global Blocks, Inbox tasks, Standalone Notes, and Timeline Blocks
 public enum CommandPaletteEngine {
+    /// Clamps a selection index safely into `0..<count` (or `0` when the list is empty).
+    public static func clampedIndex(_ index: Int, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return min(max(index, 0), count - 1)
+    }
+
+    /// Steps a selection index by `delta` with clean wrap-around across `0..<count`.
+    public static func steppedIndex(from current: Int, delta: Int, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        let base = clampedIndex(current, count: count)
+        return ((base + delta) % count + count) % count
+    }
+
+    /// Groups items by section in first-seen section order and assigns contiguous
+    /// visual indices (`0..<orderedItems.count`) so keyboard `↑`/`↓` navigation
+    /// always matches top-to-bottom display order.
+    public static func displaySections(
+        from items: [PaletteItem]
+    ) -> (sections: [PaletteDisplaySection], orderedItems: [PaletteItem]) {
+        var order: [PaletteSectionKind] = []
+        var grouped: [PaletteSectionKind: [PaletteItem]] = [:]
+        for item in items {
+            if grouped[item.section] == nil {
+                order.append(item.section)
+                grouped[item.section] = []
+            }
+            grouped[item.section]?.append(item)
+        }
+
+        var sections: [PaletteDisplaySection] = []
+        var orderedItems: [PaletteItem] = []
+        orderedItems.reserveCapacity(items.count)
+
+        for section in order {
+            let sectionItems = grouped[section] ?? []
+            var entries: [PaletteDisplayEntry] = []
+            entries.reserveCapacity(sectionItems.count)
+            for item in sectionItems {
+                let visualIndex = orderedItems.count
+                orderedItems.append(item)
+                entries.append(PaletteDisplayEntry(index: visualIndex, item: item))
+            }
+            sections.append(PaletteDisplaySection(section: section, entries: entries))
+        }
+
+        return (sections, orderedItems)
+    }
+
     public static func results(
         query: String,
         blocks: [TimeBlock],

@@ -1,5 +1,8 @@
 import SwiftUI
 import MyBetterLifeCore
+#if os(macOS)
+import AppKit
+#endif
 
 /// Spotlight / Raycast-style `⌘K` Command Palette:
 /// - Full keyboard navigation (`↑`, `↓`, `↵`, `Esc`) on macOS
@@ -14,8 +17,10 @@ public struct CommandPaletteView: View {
 
     @FocusState private var isSearchFocused: Bool
     @State private var selectedIndex: Int = 0
+    @State private var scrollRequestID: Int = 0
     @State private var isPickingTheme: Bool = false
     @State private var themeQuery: String = ""
+    @State private var hasExecuted: Bool = false
 
     public init(
         store: PlannerStore,
@@ -27,7 +32,7 @@ public struct CommandPaletteView: View {
         self.onSelectItem = onSelectItem
     }
 
-    private var items: [PaletteItem] {
+    private var rawItems: [PaletteItem] {
         if isPickingTheme {
             return CommandPaletteEngine.themeItems(query: themeQuery)
         }
@@ -47,25 +52,26 @@ public struct CommandPaletteView: View {
         )
     }
 
-    /// Groups items in display order while preserving their flat index for `↑`/`↓` navigation.
-    private var groupedSections: [(section: PaletteSectionKind, entries: [(index: Int, item: PaletteItem)])] {
-        var order: [PaletteSectionKind] = []
-        var map: [PaletteSectionKind: [(Int, PaletteItem)]] = [:]
-        for (idx, item) in items.enumerated() {
-            if map[item.section] == nil {
-                order.append(item.section)
-                map[item.section] = []
-            }
-            map[item.section]?.append((idx, item))
-        }
-        return order.map { ($0, map[$0] ?? []) }
+    /// Groups items in display order with contiguous visual indices (`0..<orderedItems.count`)
+    /// so `↑`/`↓` navigation and `↵` execution always match the exact visual row order.
+    private var displayData: (sections: [PaletteDisplaySection], orderedItems: [PaletteItem]) {
+        CommandPaletteEngine.displaySections(from: rawItems)
+    }
+
+    private var orderedItems: [PaletteItem] {
+        displayData.orderedItems
+    }
+
+    private var clampedSelectedIndex: Int {
+        CommandPaletteEngine.clampedIndex(selectedIndex, count: orderedItems.count)
     }
 
     public var body: some View {
+        let display = displayData
         VStack(spacing: 0) {
             searchHeader
             Divider()
-            resultsList
+            resultsList(sections: display.sections, items: display.orderedItems)
             #if os(macOS)
             Divider()
             keyboardHintsFooter
@@ -75,41 +81,51 @@ public struct CommandPaletteView: View {
         .applyAppTheme()
         #if os(macOS)
         .frame(width: 580, height: 480)
-        .onKeyPress(.downArrow) {
-            moveSelection(by: 1)
-            return .handled
-        }
-        .onKeyPress(.upArrow) {
-            moveSelection(by: -1)
-            return .handled
-        }
-        .onKeyPress(.return) {
-            executeSelected()
-            return .handled
-        }
-        .onKeyPress(.escape) {
-            if isPickingTheme {
-                exitThemePicker()
-            } else {
-                dismiss()
-            }
-            return .handled
-        }
+        .background(
+            CommandPaletteKeyMonitor(
+                onMoveDown: {
+                    moveSelection(by: 1)
+                },
+                onMoveUp: {
+                    moveSelection(by: -1)
+                },
+                onConfirm: {
+                    executeSelected()
+                },
+                onCancel: {
+                    if isPickingTheme {
+                        exitThemePicker()
+                    } else {
+                        dismiss()
+                    }
+                }
+            )
+        )
         #endif
         .onChange(of: query) { _, _ in
             if !isPickingTheme {
                 selectedIndex = 0
+                scrollRequestID += 1
             }
         }
         .onChange(of: themeQuery) { _, _ in
             if isPickingTheme {
                 selectedIndex = 0
+                scrollRequestID += 1
+            }
+        }
+        .onChange(of: display.orderedItems.count) { _, newCount in
+            let clamped = CommandPaletteEngine.clampedIndex(selectedIndex, count: newCount)
+            if selectedIndex != clamped {
+                selectedIndex = clamped
             }
         }
         .onAppear {
+            hasExecuted = false
             isPickingTheme = false
             themeQuery = ""
             selectedIndex = 0
+            scrollRequestID += 1
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
                 isSearchFocused = true
             }
@@ -199,8 +215,12 @@ public struct CommandPaletteView: View {
         .padding(.vertical, 14)
     }
 
-    private var resultsList: some View {
-        ScrollViewReader { proxy in
+    private func resultsList(
+        sections: [PaletteDisplaySection],
+        items: [PaletteItem]
+    ) -> some View {
+        let activeIndex = CommandPaletteEngine.clampedIndex(selectedIndex, count: items.count)
+        return ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if items.isEmpty {
@@ -215,7 +235,7 @@ public struct CommandPaletteView: View {
                         )
                         .padding(.vertical, 40)
                     } else {
-                        ForEach(groupedSections, id: \.section) { group in
+                        ForEach(sections) { group in
                             Text(group.section.rawValue.uppercased())
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.tertiary)
@@ -224,30 +244,36 @@ public struct CommandPaletteView: View {
                                 .padding(.top, 10)
                                 .padding(.bottom, 4)
 
-                            ForEach(group.entries, id: \.item.id) { entry in
-                                paletteRow(item: entry.item, isSelected: entry.index == selectedIndex)
-                                    .id(entry.index)
-                                    .onTapGesture {
+                            ForEach(group.entries) { entry in
+                                Button {
+                                    selectedIndex = entry.index
+                                    executeItem(entry.item)
+                                } label: {
+                                    paletteRow(item: entry.item, isSelected: entry.index == activeIndex)
+                                }
+                                .buttonStyle(.plain)
+                                .id(entry.item.id)
+                                #if os(macOS)
+                                .onHover { hovering in
+                                    if hovering && selectedIndex != entry.index {
                                         selectedIndex = entry.index
-                                        executeItem(entry.item)
                                     }
-                                    #if os(macOS)
-                                    .onHover { hovering in
-                                        if hovering {
-                                            selectedIndex = entry.index
-                                        }
-                                    }
-                                    .pointingHandCursor()
-                                    #endif
+                                }
+                                .pointingHandCursor()
+                                #endif
                             }
                         }
                     }
                 }
                 .padding(.bottom, 10)
             }
-            .onChange(of: selectedIndex) { _, newIdx in
-                withAnimation(.easeOut(duration: 0.1)) {
-                    proxy.scrollTo(newIdx, anchor: .center)
+            .onChange(of: scrollRequestID) { _, _ in
+                let currentItems = orderedItems
+                let targetIdx = CommandPaletteEngine.clampedIndex(selectedIndex, count: currentItems.count)
+                guard currentItems.indices.contains(targetIdx) else { return }
+                let targetID = currentItems[targetIdx].id
+                withAnimation(.easeOut(duration: 0.08)) {
+                    proxy.scrollTo(targetID, anchor: nil)
                 }
             }
         }
@@ -379,14 +405,17 @@ public struct CommandPaletteView: View {
     #endif
 
     private func moveSelection(by delta: Int) {
-        guard !items.isEmpty else { return }
-        let next = (selectedIndex + delta + items.count) % items.count
-        selectedIndex = next
+        let count = orderedItems.count
+        guard count > 0 else { return }
+        selectedIndex = CommandPaletteEngine.steppedIndex(from: selectedIndex, delta: delta, count: count)
+        scrollRequestID += 1
     }
 
     private func executeSelected() {
-        guard items.indices.contains(selectedIndex) else { return }
-        executeItem(items[selectedIndex])
+        let items = orderedItems
+        let idx = CommandPaletteEngine.clampedIndex(selectedIndex, count: items.count)
+        guard items.indices.contains(idx) else { return }
+        executeItem(items[idx])
     }
 
     private func executeItem(_ item: PaletteItem) {
@@ -394,6 +423,8 @@ public struct CommandPaletteView: View {
             enterThemePicker()
             return
         }
+        guard !hasExecuted else { return }
+        hasExecuted = true
         onSelectItem(item)
         dismiss()
     }
@@ -403,13 +434,142 @@ public struct CommandPaletteView: View {
         isPickingTheme = true
         let current = AppThemeManager.shared.selectedTheme
         selectedIndex = AppThemePreset.allCases.firstIndex(of: current) ?? 0
-        isSearchFocused = true
+        scrollRequestID += 1
+        DispatchQueue.main.async {
+            isSearchFocused = true
+        }
     }
 
     private func exitThemePicker() {
         isPickingTheme = false
         themeQuery = ""
         selectedIndex = 0
-        isSearchFocused = true
+        scrollRequestID += 1
+        DispatchQueue.main.async {
+            isSearchFocused = true
+        }
     }
 }
+
+#if os(macOS)
+/// Local AppKit key monitor scoped to the Command Palette's sheet window.
+/// SwiftUI's `.onKeyPress` on a parent container is swallowed by AppKit's `NSTextField`
+/// field editor when the search box is focused; intercepting at the `NSEvent` level
+/// guarantees reliable `↑`, `↓`, `Return`, and `Escape` handling without interfering
+/// with normal typing, keyboard shortcuts, or IME/dead-key composition.
+private struct CommandPaletteKeyMonitor: NSViewRepresentable {
+    let onMoveDown: () -> Void
+    let onMoveUp: () -> Void
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(
+            onMoveDown: onMoveDown,
+            onMoveUp: onMoveUp,
+            onConfirm: onConfirm,
+            onCancel: onCancel
+        )
+    }
+
+    func makeNSView(context: Context) -> WindowTrackingNSView {
+        let view = WindowTrackingNSView()
+        let coordinator = context.coordinator
+        view.onWindowChange = { [weak coordinator] window in
+            coordinator?.hostWindow = window
+        }
+        coordinator.startMonitoring()
+        return view
+    }
+
+    func updateNSView(_ nsView: WindowTrackingNSView, context: Context) {
+        if let window = nsView.window {
+            context.coordinator.hostWindow = window
+        }
+        context.coordinator.onMoveDown = onMoveDown
+        context.coordinator.onMoveUp = onMoveUp
+        context.coordinator.onConfirm = onConfirm
+        context.coordinator.onCancel = onCancel
+    }
+
+    static func dismantleNSView(_ nsView: WindowTrackingNSView, coordinator: Coordinator) {
+        nsView.onWindowChange = nil
+        coordinator.stopMonitoring()
+    }
+
+    final class WindowTrackingNSView: NSView {
+        var onWindowChange: ((NSWindow?) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onWindowChange?(window)
+        }
+    }
+
+    @MainActor
+    final class Coordinator {
+        weak var hostWindow: NSWindow?
+        var onMoveDown: () -> Void
+        var onMoveUp: () -> Void
+        var onConfirm: () -> Void
+        var onCancel: () -> Void
+        private var monitor: Any?
+
+        init(
+            onMoveDown: @escaping () -> Void,
+            onMoveUp: @escaping () -> Void,
+            onConfirm: @escaping () -> Void,
+            onCancel: @escaping () -> Void
+        ) {
+            self.onMoveDown = onMoveDown
+            self.onMoveUp = onMoveUp
+            self.onConfirm = onConfirm
+            self.onCancel = onCancel
+        }
+
+        func startMonitoring() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self else { return event }
+                // Only handle events directed at the Command Palette's own sheet window.
+                guard let hostWindow = self.hostWindow, event.window === hostWindow else {
+                    return event
+                }
+                // Never break IME / Portuguese dead-key composition while marked text is active.
+                if let inputClient = hostWindow.firstResponder as? NSTextInputClient,
+                   inputClient.hasMarkedText() {
+                    return event
+                }
+                // Preserve modifier shortcuts (⌘A/⌘C/⌘V, ⌥←, ⇧←, etc.).
+                // Note: Arrow keys carry `.numericPad` & `.function`, so we only check command/option/control/shift.
+                let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                guard mods.isEmpty else { return event }
+
+                switch event.keyCode {
+                case 125: // Down Arrow
+                    self.onMoveDown()
+                    return nil
+                case 126: // Up Arrow
+                    self.onMoveUp()
+                    return nil
+                case 36, 76: // Return / Keypad Enter
+                    self.onConfirm()
+                    return nil
+                case 53: // Escape
+                    self.onCancel()
+                    return nil
+                default:
+                    return event
+                }
+            }
+        }
+
+        func stopMonitoring() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+    }
+}
+#endif
