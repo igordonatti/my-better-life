@@ -660,7 +660,7 @@ public struct MyBetterLifeRootView: View {
     private func unifiedEditorTabBar(tabs: [ResolvedUnifiedEditorTab]) -> some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
+                HorizontalScrollStrip(fadeColor: AppTheme.canvasBackground) {
                     HStack(spacing: 4) {
                         ForEach(tabs) { entry in
                             let isActive = viewModel.activeEditorTab == entry.tabRef

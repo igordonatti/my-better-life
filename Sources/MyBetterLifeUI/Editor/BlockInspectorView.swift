@@ -288,11 +288,13 @@ public struct BlockInspectorView: View {
             .padding(.vertical, 6)
             .background(accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         } else if !suggestedGlobalMatches.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
+            HorizontalScrollStrip {
                 HStack(spacing: 6) {
                     Text("Vincular a global:")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     ForEach(suggestedGlobalMatches) { global in
                         Button {
@@ -306,6 +308,7 @@ public struct BlockInspectorView: View {
                                     .font(.caption.weight(.semibold))
                                     .lineLimit(1)
                             }
+                            .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(Color.accentColor)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4)
@@ -372,53 +375,12 @@ public struct BlockInspectorView: View {
     // MARK: - Compact Category Strip
 
     private var categoryStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                categoryChip(
-                    title: L10n.noCategory,
-                    symbol: "circle.dashed",
-                    color: .secondary,
-                    isSelected: occurrence.category == nil
-                ) {
-                    viewModel.updateOccurrenceCategory(nil, for: occurrence, in: store)
-                }
-
-                ForEach(store.categories) { category in
-                    categoryChip(
-                        title: category.name,
-                        symbol: category.symbolName,
-                        color: Color(hex: category.colorHex),
-                        isSelected: occurrence.category?.id == category.id
-                    ) {
-                        viewModel.updateOccurrenceCategory(category.id, for: occurrence, in: store)
-                    }
-                }
-            }
+        CategoryChipStrip(
+            categories: store.categories,
+            selectedCategoryID: occurrence.category?.id
+        ) { categoryID in
+            viewModel.updateOccurrenceCategory(categoryID, for: occurrence, in: store)
         }
-    }
-
-    private func categoryChip(
-        title: String,
-        symbol: String,
-        color: Color,
-        isSelected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.system(size: 10, weight: .semibold))
-                Text(title)
-                    .font(.caption.weight(.medium))
-            }
-            .foregroundStyle(isSelected ? .white : color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule().fill(isSelected ? color : color.opacity(0.11))
-            )
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Full-Height Live Markdown Canvas
