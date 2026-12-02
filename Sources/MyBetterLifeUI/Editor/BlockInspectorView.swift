@@ -393,10 +393,12 @@ public struct BlockInspectorView: View {
     private var categoryStrip: some View {
         CategoryChipStrip(
             categories: store.categories,
-            selectedCategoryID: occurrence.category?.id
+            selectedCategoryID: occurrence.category?.id,
+            targetID: "\(occurrence.id)-\(occurrence.globalNote?.id.uuidString ?? "")"
         ) { categoryID in
             viewModel.updateOccurrenceCategory(categoryID, for: occurrence, in: store)
         }
+        .equatable()
     }
 
     // MARK: - Full-Height Live Markdown Canvas
