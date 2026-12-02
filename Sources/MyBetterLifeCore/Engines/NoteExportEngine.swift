@@ -372,6 +372,25 @@ public enum NoteExportEngine {
               cursor: pointer;
               font-weight: 600;
             }
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              margin: 1em 0;
+              font-size: 14px;
+              border: 1px solid var(--border);
+            }
+            th, td {
+              padding: 8px 12px;
+              border: 1px solid var(--border);
+              vertical-align: top;
+            }
+            thead th {
+              background: var(--surface);
+              font-weight: 600;
+            }
+            tbody tr:nth-child(even) {
+              background: rgba(246, 248, 250, 0.55);
+            }
             figure.note-image {
               margin: 1.1em 0;
               text-align: center;
@@ -395,7 +414,7 @@ public enum NoteExportEngine {
             @media print {
               body { padding: 0; }
               figure.note-image { break-inside: avoid; }
-              pre, blockquote { break-inside: avoid; }
+              pre, blockquote, table { break-inside: avoid; }
             }
           </style>
         </head>
@@ -447,6 +466,7 @@ public enum NoteExportEngine {
         case image(attachmentID: UUID, caption: String)
         case dataImage(dataURI: String, caption: String)
         case toggleList(summary: String, body: [ExportBlock])
+        case table(MarkdownTable)
     }
 
     private static let inlineAttachmentRegex: NSRegularExpression? = try? NSRegularExpression(
@@ -589,6 +609,17 @@ public enum NoteExportEngine {
                     i += 1
                 }
                 result.append(.blockquote(text: quoteLines.joined(separator: "\n")))
+                continue
+            }
+
+            // Markdown pipe table: | Col A | Col B |
+            if let (table, nextIndex) = MarkdownTableParser.parseTable(
+                in: rawLines,
+                startingAt: i,
+                upperBound: range.upperBound
+            ) {
+                result.append(.table(table))
+                i = nextIndex
                 continue
             }
 
@@ -831,6 +862,17 @@ public enum NoteExportEngine {
                     referencedIDs: &referencedIDs,
                     into: &lines
                 )
+            case .table(let table):
+                let plainTable = MarkdownTable(
+                    headers: table.headers.map(stripInlineToPlainText),
+                    alignments: table.alignments,
+                    rows: table.rows.map { $0.map(stripInlineToPlainText) }
+                )
+                if let last = lines.last, !last.isEmpty { lines.append("") }
+                for tableLine in MarkdownTableFormatter.formatTable(plainTable).components(separatedBy: .newlines) {
+                    lines.append("\(indent)\(tableLine)")
+                }
+                lines.append("")
             }
         }
     }
@@ -945,9 +987,45 @@ public enum NoteExportEngine {
                 let innerHTML = renderHTMLBlocks(body, attachmentMap: attachmentMap, referencedIDs: &referencedIDs)
                 html.append("<details open><summary>\(renderInlineHTML(summary))</summary>\n\(innerHTML)\n</details>")
                 i += 1
+
+            case .table(let table):
+                html.append(renderHTMLTable(table))
+                i += 1
             }
         }
         return html.joined(separator: "\n")
+    }
+
+    private static func htmlTextAlign(for alignment: MarkdownTableAlignment) -> String {
+        switch alignment {
+        case .leading: return "left"
+        case .center: return "center"
+        case .trailing: return "right"
+        }
+    }
+
+    private static func renderHTMLTable(_ table: MarkdownTable) -> String {
+        guard table.columnCount > 0 else { return "" }
+        var parts: [String] = ["<table>", "<thead>", "<tr>"]
+        for col in 0..<table.columnCount {
+            let align = col < table.alignments.count ? htmlTextAlign(for: table.alignments[col]) : "left"
+            parts.append("<th style=\"text-align: \(align);\">\(renderInlineHTML(table.headers[col]))</th>")
+        }
+        parts.append("</tr>")
+        parts.append("</thead>")
+        parts.append("<tbody>")
+        for row in table.rows {
+            parts.append("<tr>")
+            for col in 0..<table.columnCount {
+                let align = col < table.alignments.count ? htmlTextAlign(for: table.alignments[col]) : "left"
+                let cell = col < row.count ? row[col] : ""
+                parts.append("<td style=\"text-align: \(align);\">\(renderInlineHTML(cell))</td>")
+            }
+            parts.append("</tr>")
+        }
+        parts.append("</tbody>")
+        parts.append("</table>")
+        return parts.joined(separator: "\n")
     }
 
     private static func escapeHTML(_ string: String) -> String {
@@ -1072,6 +1150,7 @@ private final class PDFNoteRenderer {
     private let hairlineColor = CGColor(red: 0.87, green: 0.89, blue: 0.91, alpha: 1.0)
     private let codeFillColor = CGColor(red: 0.96, green: 0.97, blue: 0.98, alpha: 1.0)
     private let codeBorderColor = CGColor(red: 0.88, green: 0.90, blue: 0.92, alpha: 1.0)
+    private let tableStripeColor = CGColor(red: 0.985, green: 0.988, blue: 0.992, alpha: 1.0)
     private let whiteColor = CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
 
     // Fonts
@@ -1079,6 +1158,8 @@ private final class PDFNoteRenderer {
     private let boldFont = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, 11.0, nil)
     private let italicFont = CTFontCreateWithName("HelveticaNeue-Italic" as CFString, 11.0, nil)
     private let boldItalicFont = CTFontCreateWithName("HelveticaNeue-BoldItalic" as CFString, 11.0, nil)
+    private let tableHeaderFont = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, 10.0, nil)
+    private let tableBodyFont = CTFontCreateWithName("HelveticaNeue" as CFString, 10.0, nil)
     private let codeFont = CTFontCreateWithName("Menlo-Regular" as CFString, 9.5, nil)
     private let inlineCodeFont = CTFontCreateWithName("Menlo-Regular" as CFString, 10.0, nil)
     private let captionFont = CTFontCreateWithName("HelveticaNeue-Italic" as CFString, 9.5, nil)
@@ -1253,6 +1334,9 @@ private final class PDFNoteRenderer {
                 drawAttributedText(summaryAttr, indent: indent, spacingAfter: 4)
                 renderBlocks(body, indent: indent + 16)
                 cursorY += 4
+
+            case .table(let table):
+                drawTable(table, indent: indent)
             }
         }
     }
@@ -1362,6 +1446,178 @@ private final class PDFNoteRenderer {
             // Very long code block: paginate line-by-line cleanly
             drawAttributedText(attr, indent: indent + paddingX, maxWidth: innerWidth, spacingAfter: 8)
         }
+    }
+
+    private func ctAlignment(for alignment: MarkdownTableAlignment) -> CTTextAlignment {
+        switch alignment {
+        case .leading: return .left
+        case .center: return .center
+        case .trailing: return .right
+        }
+    }
+
+    private func drawTable(_ table: MarkdownTable, indent: CGFloat) {
+        let colCount = table.columnCount
+        guard colCount > 0 else { return }
+
+        let tableX = marginLeft + indent
+        let tableWidth = max(80, contentWidth - indent)
+        let colWidth = tableWidth / CGFloat(colCount)
+        let colWidths = Array(repeating: colWidth, count: colCount)
+
+        cursorY += 4
+
+        // Draw header row
+        drawTableRow(
+            cells: table.headers,
+            alignments: table.alignments,
+            isHeader: true,
+            isStriped: false,
+            colWidths: colWidths,
+            tableX: tableX,
+            tableWidth: tableWidth
+        )
+
+        // Draw body rows
+        for (rowIdx, row) in table.rows.enumerated() {
+            let pageBefore = pageNumber
+            let needed = measureTableRowHeight(
+                cells: row,
+                alignments: table.alignments,
+                isHeader: false,
+                colWidths: colWidths
+            )
+            if needed + 2 > remainingHeight && cursorY > marginTop + 1 {
+                startNextPage()
+                if pageNumber != pageBefore {
+                    // Repeat header row cleanly on the new page
+                    drawTableRow(
+                        cells: table.headers,
+                        alignments: table.alignments,
+                        isHeader: true,
+                        isStriped: false,
+                        colWidths: colWidths,
+                        tableX: tableX,
+                        tableWidth: tableWidth
+                    )
+                }
+            }
+
+            drawTableRow(
+                cells: row,
+                alignments: table.alignments,
+                isHeader: false,
+                isStriped: rowIdx % 2 == 1,
+                colWidths: colWidths,
+                tableX: tableX,
+                tableWidth: tableWidth
+            )
+        }
+
+        cursorY += 10
+    }
+
+    private func measureTableRowHeight(
+        cells: [String],
+        alignments: [MarkdownTableAlignment],
+        isHeader: Bool,
+        colWidths: [CGFloat]
+    ) -> CGFloat {
+        let padX: CGFloat = 6
+        let padY: CGFloat = 5
+        let baseFont = isHeader ? tableHeaderFont : tableBodyFont
+        var maxTextHeight: CGFloat = 12
+        for col in 0..<colWidths.count {
+            let cellText = col < cells.count ? cells[col] : ""
+            let align = col < alignments.count ? ctAlignment(for: alignments[col]) : .left
+            let attr = attributedInline(cellText.isEmpty ? " " : cellText, baseFont: baseFont, baseColor: textColor, lineSpacing: 3, alignment: align)
+            let innerW = max(16, colWidths[col] - padX * 2)
+            maxTextHeight = max(maxTextHeight, measureHeight(of: attr, width: innerW))
+        }
+        return max(maxTextHeight + padY * 2, isHeader ? 22 : 20)
+    }
+
+    private func drawTableRow(
+        cells: [String],
+        alignments: [MarkdownTableAlignment],
+        isHeader: Bool,
+        isStriped: Bool,
+        colWidths: [CGFloat],
+        tableX: CGFloat,
+        tableWidth: CGFloat
+    ) {
+        let padX: CGFloat = 6
+        let padY: CGFloat = 5
+        let baseFont = isHeader ? tableHeaderFont : tableBodyFont
+
+        var cellAttrs: [NSAttributedString] = []
+        var cellTextHeights: [CGFloat] = []
+        var maxTextHeight: CGFloat = 12
+
+        for col in 0..<colWidths.count {
+            let cellText = col < cells.count ? cells[col] : ""
+            let align = col < alignments.count ? ctAlignment(for: alignments[col]) : .left
+            let attr = attributedInline(cellText.isEmpty ? " " : cellText, baseFont: baseFont, baseColor: textColor, lineSpacing: 3, alignment: align)
+            let innerW = max(16, colWidths[col] - padX * 2)
+            let h = measureHeight(of: attr, width: innerW)
+            cellAttrs.append(attr)
+            cellTextHeights.append(h)
+            maxTextHeight = max(maxTextHeight, h)
+        }
+
+        let rowHeight = max(maxTextHeight + padY * 2, isHeader ? 22 : 20)
+        ensureSpace(rowHeight + 2)
+
+        let rowBottomY = pageHeight - cursorY - rowHeight
+        let rowRect = CGRect(x: tableX, y: rowBottomY, width: tableWidth, height: rowHeight)
+
+        if let ctx = context {
+            // Background fill for header or alternating body row
+            if isHeader || isStriped {
+                ctx.saveGState()
+                ctx.setFillColor(isHeader ? codeFillColor : tableStripeColor)
+                ctx.fill(rowRect)
+                ctx.restoreGState()
+            }
+
+            // Outer border & vertical column dividers
+            ctx.saveGState()
+            ctx.setStrokeColor(codeBorderColor)
+            ctx.setLineWidth(0.6)
+            ctx.stroke(rowRect)
+
+            var dividerX = tableX
+            for col in 0..<(colWidths.count - 1) {
+                dividerX += colWidths[col]
+                ctx.move(to: CGPoint(x: dividerX, y: rowBottomY))
+                ctx.addLine(to: CGPoint(x: dividerX, y: rowBottomY + rowHeight))
+            }
+            ctx.strokePath()
+            ctx.restoreGState()
+
+            // Draw cell text
+            var cellX = tableX
+            for col in 0..<colWidths.count {
+                let innerW = max(16, colWidths[col] - padX * 2)
+                let textH = cellTextHeights[col]
+                let cellRect = CGRect(
+                    x: cellX + padX,
+                    y: pageHeight - (cursorY + padY) - textH,
+                    width: innerW,
+                    height: textH
+                )
+                let framesetter = CTFramesetterCreateWithAttributedString(cellAttrs[col])
+                let path = CGPath(rect: cellRect, transform: nil)
+                let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: cellAttrs[col].length), path, nil)
+                ctx.saveGState()
+                ctx.textMatrix = .identity
+                CTFrameDraw(frame, ctx)
+                ctx.restoreGState()
+                cellX += colWidths[col]
+            }
+        }
+
+        cursorY += rowHeight
     }
 
     private func drawBlockquote(_ text: String, indent: CGFloat) {
@@ -1583,9 +1839,10 @@ private final class PDFNoteRenderer {
         _ text: String,
         baseFont: CTFont,
         baseColor: CGColor,
-        lineSpacing: CGFloat
+        lineSpacing: CGFloat,
+        alignment: CTTextAlignment = .natural
     ) -> NSAttributedString {
-        let style = makeParagraphStyle(lineSpacing: lineSpacing)
+        let style = makeParagraphStyle(lineSpacing: lineSpacing, alignment: alignment)
         let result = NSMutableAttributedString()
         let spans = NoteExportEngine.parseInlineSpans(text)
         let isBody = CTFontGetSize(baseFont) <= 11.5

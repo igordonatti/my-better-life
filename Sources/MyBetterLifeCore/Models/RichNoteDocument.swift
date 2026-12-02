@@ -7,6 +7,7 @@ public enum RichNoteLine: Identifiable, Equatable, Sendable {
     case bullet(id: Int, text: String)
     case image(id: Int, attachmentID: UUID, caption: String)
     case toggleList(id: Int, summary: String, bodyLines: [RichNoteLine])
+    case table(id: Int, table: MarkdownTable)
     case paragraph(id: Int, text: String)
     case empty(id: Int)
 
@@ -17,6 +18,7 @@ public enum RichNoteLine: Identifiable, Equatable, Sendable {
              .bullet(let id, _),
              .image(let id, _, _),
              .toggleList(let id, _, _),
+             .table(let id, _),
              .paragraph(let id, _),
              .empty(let id):
             return id
@@ -183,6 +185,17 @@ public enum RichNoteDocument {
             if let body = parseBulletLine(trimmed) {
                 result.append(.bullet(id: index, text: body))
                 index += 1
+                continue
+            }
+
+            // Markdown pipe table: | Col A | Col B |
+            if let (table, nextIndex) = MarkdownTableParser.parseTable(
+                in: rawLines,
+                startingAt: index,
+                upperBound: range.upperBound
+            ) {
+                result.append(.table(id: index, table: table))
+                index = nextIndex
                 continue
             }
 
@@ -354,6 +367,11 @@ public enum RichNoteDocument {
         return blocks
     }
 
+    /// Finds Markdown pipe table blocks with exact UTF-16 ranges for live editor styling.
+    public static func findTableBlockRanges(in markdown: String) -> [MarkdownTableBlockRange] {
+        MarkdownTableParser.findTableBlockRanges(in: markdown)
+    }
+
     /// Supported local image file extensions for clipboard/drop detection.
     public static let supportedImageExtensions: Set<String> = [
         "png", "jpg", "jpeg", "heic", "webp", "gif", "tiff", "tif"
@@ -468,6 +486,14 @@ public enum RichNoteDocument {
                 let clean = stripInlineMarkdown(text)
                 if preview.isEmpty && !clean.isEmpty { preview = clean }
                 if !clean.isEmpty { plainParts.append(clean) }
+            case .table(_, let table):
+                let headerText = table.headers.map(stripInlineMarkdown).filter { !$0.isEmpty }.joined(separator: " ")
+                if preview.isEmpty && !headerText.isEmpty { preview = headerText }
+                if !headerText.isEmpty { plainParts.append(headerText) }
+                for row in table.rows {
+                    let rowText = row.map(stripInlineMarkdown).filter { !$0.isEmpty }.joined(separator: " ")
+                    if !rowText.isEmpty { plainParts.append(rowText) }
+                }
             case .image(_, _, let caption):
                 inlineImages += 1
                 if !caption.isEmpty { plainParts.append(caption) }

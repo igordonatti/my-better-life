@@ -230,6 +230,9 @@ public struct RichNoteEditorView: View {
                     toolbarButton(systemImage: "chevron.right.square", help: "\(L10n.insertToggleList) (⌘⇧T)") {
                         triggerFormat(.toggleList)
                     }
+                    toolbarButton(systemImage: "tablecells", help: "Inserir tabela") {
+                        triggerFormat(.table)
+                    }
 
                     Rectangle()
                         .fill(AppTheme.hairline.opacity(0.75))
@@ -503,6 +506,9 @@ public struct RichNoteEditorView: View {
         case .toggleList(let id, let summary, let bodyLines):
             formattedToggleListView(id: id, summary: summary, bodyLines: bodyLines)
 
+        case .table(_, let table):
+            formattedTableView(table)
+
         case .paragraph(_, let text):
             formattedInlineText(text)
                 .font(.system(size: 14))
@@ -619,6 +625,97 @@ public struct RichNoteEditorView: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .strokeBorder(AppTheme.hairline.opacity(0.55), lineWidth: 0.75)
         }
+    }
+
+    private func swiftUIAlignment(for alignment: MarkdownTableAlignment) -> Alignment {
+        switch alignment {
+        case .leading: return .leading
+        case .center: return .center
+        case .trailing: return .trailing
+        }
+    }
+
+    private func swiftUITextAlignment(for alignment: MarkdownTableAlignment) -> TextAlignment {
+        switch alignment {
+        case .leading: return .leading
+        case .center: return .center
+        case .trailing: return .trailing
+        }
+    }
+
+    private func formattedTableView(_ table: MarkdownTable) -> some View {
+        let colCount = table.columnCount
+        return ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                // Header row
+                GridRow {
+                    ForEach(0..<colCount, id: \.self) { col in
+                        let align = col < table.alignments.count ? table.alignments[col] : .leading
+                        formattedInlineText(table.headers[col])
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(swiftUITextAlignment(for: align))
+                            .frame(maxWidth: .infinity, alignment: swiftUIAlignment(for: align))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .textSelection(.enabled)
+                            .overlay(alignment: .trailing) {
+                                if col < colCount - 1 {
+                                    Rectangle()
+                                        .fill(AppTheme.hairline.opacity(0.6))
+                                        .frame(width: 0.75)
+                                }
+                            }
+                    }
+                }
+                .background(accentColor.opacity(0.09))
+
+                if !table.rows.isEmpty {
+                    Rectangle()
+                        .fill(AppTheme.hairline.opacity(0.8))
+                        .frame(height: 1)
+                        .gridCellUnsizedAxes(.horizontal)
+                }
+
+                // Body rows
+                ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
+                    if rowIndex > 0 {
+                        Rectangle()
+                            .fill(AppTheme.hairline.opacity(0.5))
+                            .frame(height: 0.75)
+                            .gridCellUnsizedAxes(.horizontal)
+                    }
+                    GridRow {
+                        ForEach(0..<colCount, id: \.self) { col in
+                            let align = col < table.alignments.count ? table.alignments[col] : .leading
+                            let cellText = col < row.count ? row[col] : ""
+                            formattedInlineText(cellText)
+                                .font(.system(size: 13))
+                                .foregroundStyle(.primary)
+                                .multilineTextAlignment(swiftUITextAlignment(for: align))
+                                .frame(maxWidth: .infinity, alignment: swiftUIAlignment(for: align))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .textSelection(.enabled)
+                                .overlay(alignment: .trailing) {
+                                    if col < colCount - 1 {
+                                        Rectangle()
+                                            .fill(AppTheme.hairline.opacity(0.45))
+                                            .frame(width: 0.75)
+                                    }
+                                }
+                        }
+                    }
+                    .background(rowIndex % 2 == 1 ? AppTheme.secondarySurface.opacity(0.45) : Color.clear)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(AppTheme.hairline.opacity(0.75), lineWidth: 0.75)
+            }
+        }
+        .padding(.vertical, 2)
     }
 
     private func formattedInlineText(_ raw: String) -> Text {
@@ -1467,6 +1564,8 @@ private final class LiveMarkdownNSTextView: ImagePasteTextView {
         NSFontManager.shared.convert(NSFont.systemFont(ofSize: 14, weight: .regular), toHaveTrait: .italicFontMask)
     }()
     private static let codeFont = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+    private static let tableFont = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+    private static let tableHeaderFont = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .semibold)
     private static let h1Font = NSFont.systemFont(ofSize: 20, weight: .bold)
     private static let h2Font = NSFont.systemFont(ofSize: 16.5, weight: .semibold)
     private static let h3Font = NSFont.systemFont(ofSize: 14.5, weight: .semibold)
@@ -1501,6 +1600,14 @@ private final class LiveMarkdownNSTextView: ImagePasteTextView {
         style.lineSpacing = 2
         style.paragraphSpacingBefore = 4
         style.paragraphSpacing = 6
+        return style
+    }()
+
+    private static let tableParagraphStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 3
+        style.paragraphSpacing = 1.5
+        style.paragraphSpacingBefore = 0
         return style
     }()
 
@@ -2213,6 +2320,62 @@ private final class LiveMarkdownNSTextView: ImagePasteTextView {
                 storage.addAttribute(.link, value: url, range: match.range(at: 2))
             }
             storage.addAttribute(.foregroundColor, value: mutedColor, range: match.range(at: 3))
+        }
+
+        // 8b. Markdown Pipe Tables (Bear / Obsidian live styling)
+        let tableBlocks = RichNoteDocument.findTableBlockRanges(in: fullText)
+        if !tableBlocks.isEmpty {
+            let pipeColor = NSColor.tertiaryLabelColor.withAlphaComponent(0.55)
+            let delimiterColor = NSColor.tertiaryLabelColor.withAlphaComponent(0.45)
+            let headerBgColor = accentNSColor.withAlphaComponent(0.10)
+            let delimiterBgColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.12)
+            let oddRowBgColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.12)
+
+            for tableBlock in tableBlocks {
+                guard NSMaxRange(tableBlock.fullRange) <= fullLength else { continue }
+
+                // Header row: monospaced semibold, accent-tinted text & subtle background
+                let headerRange = tableBlock.headerRow.contentRange
+                if headerRange.length > 0 && NSMaxRange(headerRange) <= fullLength {
+                    storage.addAttributes([
+                        .font: Self.tableHeaderFont,
+                        .foregroundColor: accentNSColor,
+                        .backgroundColor: headerBgColor,
+                        .paragraphStyle: Self.tableParagraphStyle
+                    ], range: headerRange)
+                    for pipeRange in tableBlock.headerRow.pipeRanges where NSMaxRange(pipeRange) <= fullLength {
+                        storage.addAttribute(.foregroundColor, value: pipeColor, range: pipeRange)
+                    }
+                }
+
+                // Delimiter row (`| --- | :---: |`): muted monospaced separator
+                let delimRange = tableBlock.delimiterRow.contentRange
+                if delimRange.length > 0 && NSMaxRange(delimRange) <= fullLength {
+                    storage.addAttributes([
+                        .font: Self.tableFont,
+                        .foregroundColor: delimiterColor,
+                        .backgroundColor: delimiterBgColor,
+                        .paragraphStyle: Self.tableParagraphStyle
+                    ], range: delimRange)
+                }
+
+                // Body rows: monospaced for clean alignment, muted pipes, alternating subtle background
+                for (rowIdx, bodyRow) in tableBlock.bodyRows.enumerated() {
+                    let rowRange = bodyRow.contentRange
+                    guard rowRange.length > 0 && NSMaxRange(rowRange) <= fullLength else { continue }
+                    var rowAttrs: [NSAttributedString.Key: Any] = [
+                        .font: Self.tableFont,
+                        .paragraphStyle: Self.tableParagraphStyle
+                    ]
+                    if rowIdx % 2 == 1 {
+                        rowAttrs[.backgroundColor] = oddRowBgColor
+                    }
+                    storage.addAttributes(rowAttrs, range: rowRange)
+                    for pipeRange in bodyRow.pipeRanges where NSMaxRange(pipeRange) <= fullLength {
+                        storage.addAttribute(.foregroundColor, value: pipeColor, range: pipeRange)
+                    }
+                }
+            }
         }
 
         // 9. Collapsible Toggle Lists: <details><summary>...</summary>...</details>

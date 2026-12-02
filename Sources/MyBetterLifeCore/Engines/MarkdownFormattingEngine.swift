@@ -13,6 +13,7 @@ public enum MarkdownFormatAction: Equatable, Sendable {
     case toggleChecklistCheck
     case bulletList
     case toggleList
+    case table
     case link
 }
 
@@ -62,6 +63,8 @@ public enum MarkdownFormattingEngine {
             return toggleLinePrefix("- ", clearingPrefixes: ["- [ ] ", "- [x] ", "- [X] ", "* "], in: ns, selection: safeSelection)
         case .toggleList:
             return insertToggleList(in: ns, selection: safeSelection)
+        case .table:
+            return insertTable(in: ns, selection: safeSelection)
         case .link:
             return insertMarkdownLink(in: ns, selection: safeSelection)
         }
@@ -323,6 +326,34 @@ public enum MarkdownFormattingEngine {
             replaceRange: selection,
             replacement: replacement,
             newSelection: NSRange(location: titleLoc, length: (summaryTitle as NSString).length)
+        )
+    }
+
+    // MARK: - Markdown Pipe Table
+
+    private static func insertTable(
+        in ns: NSString,
+        selection: NSRange
+    ) -> MarkdownEditResult {
+        let needsLeadingNewline = selection.location > 0 &&
+            ns.substring(with: NSRange(location: selection.location - 1, length: 1)) != "\n"
+        let leading = needsLeadingNewline ? "\n" : ""
+
+        let tailOffset = NSMaxRange(selection)
+        let needsTrailingNewline = tailOffset < ns.length &&
+            ns.substring(with: NSRange(location: tailOffset, length: 1)) != "\n"
+        let trailing = needsTrailingNewline ? "\n" : ""
+
+        let template = MarkdownTableFormatter.starterTemplate
+        let replacement = "\(leading)\(template)\(trailing)"
+
+        let firstHeader = "Coluna 1"
+        let headerOffsetInTemplate = 2 // after "| "
+        let selectionLoc = selection.location + (leading as NSString).length + headerOffsetInTemplate
+        return MarkdownEditResult(
+            replaceRange: selection,
+            replacement: replacement,
+            newSelection: NSRange(location: selectionLoc, length: (firstHeader as NSString).length)
         )
     }
 
