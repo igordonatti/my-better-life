@@ -1913,6 +1913,10 @@ private final class LiveMarkdownNSTextView: ImagePasteTextView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // Never swallow window panel toggle shortcuts (⌘\ and ⌘⇧\); let the View menu handle them.
+        if MacPanelToggle.isPanelToggleKeyEquivalent(event) {
+            return false
+        }
         if window?.firstResponder === self {
             let mods = event.modifierFlags.intersection([.command, .control, .shift, .option])
             let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""

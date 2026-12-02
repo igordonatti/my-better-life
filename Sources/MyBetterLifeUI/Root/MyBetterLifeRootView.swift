@@ -358,13 +358,29 @@ public struct MyBetterLifeRootView: View {
                 isMacInspectorPresented = true
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .mblToggleSidebar)) { _ in
+            toggleSidebarVisibility()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .mblToggleInspector)) { _ in
+            toggleInspectorPanel()
+        }
+    }
+
+    private func toggleSidebarVisibility() {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            columnVisibility = MacPanelToggle.toggledSidebarVisibility(from: columnVisibility)
+        }
+    }
+
+    private func toggleInspectorPanel() {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isMacInspectorPresented = MacPanelToggle.toggledInspectorPresented(from: isMacInspectorPresented)
+        }
     }
 
     private var sidebarToggleButton: some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                columnVisibility = (columnVisibility == .detailOnly) ? .all : .detailOnly
-            }
+            toggleSidebarVisibility()
         } label: {
             Image(systemName: "sidebar.leading")
                 .font(.system(size: 13, weight: .medium))
@@ -373,14 +389,12 @@ public struct MyBetterLifeRootView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.interactive(cornerRadius: 6))
-        .help(columnVisibility == .detailOnly ? "Mostrar barra lateral" : "Ocultar barra lateral")
+        .help(MacPanelToggle.sidebarTooltip(for: columnVisibility))
     }
 
     private var inspectorToggleButton: some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                isMacInspectorPresented.toggle()
-            }
+            toggleInspectorPanel()
         } label: {
             Image(systemName: "sidebar.trailing")
                 .font(.system(size: 13, weight: .medium))
@@ -393,7 +407,7 @@ public struct MyBetterLifeRootView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.interactive(cornerRadius: 6))
-        .help("Mostrar/ocultar painel direito")
+        .help(MacPanelToggle.inspectorTooltip(isPresented: isMacInspectorPresented))
     }
 
     private var agendaInlineHeaderBar: some View {

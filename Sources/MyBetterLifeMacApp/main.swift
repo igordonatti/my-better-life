@@ -59,6 +59,9 @@ struct MyBetterLifeMacSwiftUIApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1320, height: 840)
+        .commands {
+            MacPanelCommands()
+        }
 
         WindowGroup(id: DetachedEditorTarget.windowID, for: DetachedEditorTarget.self) { $target in
             if let target {
