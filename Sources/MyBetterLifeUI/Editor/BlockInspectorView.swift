@@ -230,7 +230,7 @@ public struct BlockInspectorView: View {
                     .frame(width: 24, height: 24)
             }
             .buttonStyle(.interactive(cornerRadius: 6))
-            .help(occurrence.isGlobalLinked ? "Bloco Global ativo (abrir em Notas)" : L10n.makeGlobalBlock)
+            .help(occurrence.isGlobalLinked ? "Bloco Global ativo (abrir nota)" : L10n.makeGlobalBlock)
 
             Button(role: .destructive) {
                 viewModel.requestDelete(occurrence: occurrence, in: store)
@@ -276,7 +276,7 @@ public struct BlockInspectorView: View {
                 Button {
                     viewModel.openGlobalNoteInNotes(global)
                 } label: {
-                    Text("Ver em Notas")
+                    Text("Abrir nota")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(accentColor)
                         .padding(.horizontal, 6)

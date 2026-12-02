@@ -170,6 +170,9 @@ public final class PlannerViewModel {
     // Unified persistent right-hand editor tabs (shared across Agenda & Notes)
     public var openEditorTabs: [UnifiedEditorTabRef] = []
     public var activeEditorTab: UnifiedEditorTabRef? = nil
+    /// Monotonic counter incremented every time an editor tab is opened or re-selected,
+    /// allowing the macOS inspector pane to re-open even when re-clicking the already-active tab.
+    public private(set) var editorTabOpenCounter: Int = 0
 
     // Agenda selection, Multi-selection, Clipboard, Undo & Inspector tabs
     public var selectedItem: SelectedItemRef? = nil
@@ -256,6 +259,7 @@ public final class PlannerViewModel {
             openEditorTabs.append(tab)
         }
         activeEditorTab = tab
+        editorTabOpenCounter &+= 1
         switch tab {
         case .agendaItem(let ref):
             shouldFocusTitleField = focusTitle
@@ -1704,7 +1708,9 @@ public final class PlannerViewModel {
             categoryID: selectedCategoryFilterID
         )
         store.upsertNote(note)
+        #if os(iOS)
         selectedSection = .notes
+        #endif
         if notesOriginFilter == .agendaOnly {
             notesOriginFilter = .all
         }
@@ -1722,7 +1728,9 @@ public final class PlannerViewModel {
             categoryID: selectedCategoryFilterID
         )
         store.upsertNote(note)
+        #if os(iOS)
         selectedSection = .notes
+        #endif
         if notesOriginFilter == .agendaOnly {
             notesOriginFilter = .all
         }
@@ -1955,7 +1963,9 @@ public final class PlannerViewModel {
             categoryID: selectedCategoryFilterID
         )
         store.upsertNote(note)
+        #if os(iOS)
         selectedSection = .notes
+        #endif
         if notesOriginFilter == .agendaOnly || notesOriginFilter == .standaloneOnly {
             notesOriginFilter = .all
         }
@@ -1965,7 +1975,9 @@ public final class PlannerViewModel {
     }
 
     public func openGlobalNoteInNotes(_ note: StandaloneNote, focusTitle: Bool = false) {
+        #if os(iOS)
         selectedSection = .notes
+        #endif
         if notesOriginFilter == .agendaOnly || notesOriginFilter == .standaloneOnly {
             notesOriginFilter = .all
         }

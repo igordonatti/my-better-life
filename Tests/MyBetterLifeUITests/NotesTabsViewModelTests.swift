@@ -56,7 +56,11 @@ struct NotesTabsViewModelTests {
         let id2 = "note-\(note2.id.uuidString)"
         let id3 = "note-\(note3.id.uuidString)"
 
+        #if os(iOS)
         #expect(vm.selectedSection == .notes)
+        #else
+        #expect(vm.selectedSection == .agenda)
+        #endif
         #expect(vm.selectedNoteItemID == id3)
 
         // Closing the last active tab via ⌘W selects the previous tab (note2)
@@ -146,7 +150,11 @@ struct NotesTabsViewModelTests {
         let note = vm.createStandaloneNote(in: store)
         let noteID = "note-\(note.id.uuidString)"
         let noteTab = UnifiedEditorTabRef.note(noteID)
+        #if os(iOS)
         #expect(vm.selectedSection == .notes)
+        #else
+        #expect(vm.selectedSection == .agenda)
+        #endif
         #expect(vm.openEditorTabs == [blockTab, noteTab])
         #expect(vm.activeEditorTab == noteTab)
         #expect(vm.selectedNoteItemID == noteID)
@@ -270,5 +278,95 @@ struct NotesTabsViewModelTests {
         vm.moveNote(reloadedChild!, toParentID: nil, in: store)
         #expect(store.note(for: child.id)?.parentNoteID == nil)
         #expect(store.note(for: child.id)?.updatedAt == updatedAtBeforeNoOp)
+    }
+
+    @Test("Opening notes from Agenda keeps selectedSection == .agenda on macOS across all entry points")
+    func openingNotesFromAgendaKeepsAgendaSectionOnMacOS() {
+        let store = PlannerStore(inMemory: true)
+        let vm = PlannerViewModel()
+        #expect(vm.selectedSection == .agenda)
+
+        // 1. Creating a Global Block from sidebar while on Agenda
+        let globalNote = vm.createGlobalBlock(title: "Projeto Alpha", in: store)
+        let globalTab = UnifiedEditorTabRef.note("note-\(globalNote.id.uuidString)")
+        #if os(macOS)
+        #expect(vm.selectedSection == .agenda)
+        #endif
+        #expect(vm.activeEditorTab == globalTab)
+        #expect(vm.openEditorTabs.contains(globalTab))
+
+        // 2. Opening an existing note via openGlobalNoteInNotes (sidebar click, breadcrumb, backlink, Command Palette, linked block)
+        let standalone = StandaloneNote(title: "Guia", noteMarkdown: "Conteúdo")
+        store.upsertNote(standalone)
+        let standaloneTab = UnifiedEditorTabRef.note("note-\(standalone.id.uuidString)")
+        vm.openGlobalNoteInNotes(standalone)
+        #if os(macOS)
+        #expect(vm.selectedSection == .agenda)
+        #endif
+        #expect(vm.activeEditorTab == standaloneTab)
+
+        // 3. Opening an existing [[wikilink]] and creating a new [[wikilink]] target
+        vm.openOrCreateWikiLink(title: "Projeto Alpha", fromParentTitle: "Guia", in: store)
+        #if os(macOS)
+        #expect(vm.selectedSection == .agenda)
+        #endif
+        #expect(vm.activeEditorTab == globalTab)
+
+        vm.openOrCreateWikiLink(title: "Nova Ideia", fromParentTitle: "Guia", fromParentNoteID: standalone.id, in: store)
+        let createdWikiNote = store.notes.first(where: { $0.title == "Nova Ideia" })
+        #expect(createdWikiNote != nil)
+        #if os(macOS)
+        #expect(vm.selectedSection == .agenda)
+        #endif
+        #expect(vm.activeEditorTab == .note("note-\(createdWikiNote!.id.uuidString)"))
+
+        // 4. Creating a subnote with openCreated: true
+        let subnote = vm.createSubnote(title: "Subnota", parentNote: globalNote, openCreated: true, in: store)
+        #expect(subnote != nil)
+        let subnoteTab = UnifiedEditorTabRef.note("note-\(subnote!.id.uuidString)")
+        #if os(macOS)
+        #expect(vm.selectedSection == .agenda)
+        #endif
+        #expect(vm.activeEditorTab == subnoteTab)
+
+        // 5. Deleting a note and undoing deletion (undoLastDeletion)
+        let subnoteItem = vm.resolvedOpenNoteTabs(in: store).first(where: { $0.id == "note-\(subnote!.id.uuidString)" })!
+        vm.deleteNoteItem(subnoteItem, in: store)
+        #expect(vm.undoLastDeletion(in: store) == true)
+        #if os(macOS)
+        #expect(vm.selectedSection == .agenda)
+        #endif
+        #expect(vm.activeEditorTab == subnoteTab)
+
+        // 6. Explicit section switch to .notes still works as before
+        vm.selectedSection = .notes
+        #expect(vm.selectedSection == .notes)
+    }
+
+    @Test("Re-clicking an already-active note tab signals inspector re-open without duplicating tabs")
+    func reOpeningAlreadyActiveNoteTabIncrementsOpenCounter() {
+        let store = PlannerStore(inMemory: true)
+        let vm = PlannerViewModel()
+
+        let note = StandaloneNote(title: "Hub", noteMarkdown: "Body", isGlobal: true)
+        store.upsertNote(note)
+        let noteTab = UnifiedEditorTabRef.note("note-\(note.id.uuidString)")
+
+        vm.openGlobalNoteInNotes(note)
+        let countAfterFirstOpen = vm.editorTabOpenCounter
+        #expect(vm.openEditorTabs == [noteTab])
+        #expect(vm.activeEditorTab == noteTab)
+        #if os(macOS)
+        #expect(vm.selectedSection == .agenda)
+        #endif
+
+        // Re-open the exact same already-active note (e.g. after user closed the right-hand inspector)
+        vm.openGlobalNoteInNotes(note)
+        #expect(vm.editorTabOpenCounter == countAfterFirstOpen + 1)
+        #expect(vm.openEditorTabs == [noteTab])
+        #expect(vm.activeEditorTab == noteTab)
+        #if os(macOS)
+        #expect(vm.selectedSection == .agenda)
+        #endif
     }
 }

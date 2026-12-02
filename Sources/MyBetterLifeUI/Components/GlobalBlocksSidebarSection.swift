@@ -83,7 +83,7 @@ public struct GlobalBlocksSidebarSection: View {
 
     private func globalRow(for note: StandaloneNote) -> some View {
         let color = Color(hex: store.category(for: note.categoryID)?.colorHex ?? AppTheme.defaultAccentHex)
-        let isActiveInNotes = viewModel.selectedSection == .notes && viewModel.selectedNoteItemID == "note-\(note.id.uuidString)"
+        let isActiveNote = viewModel.activeEditorTab == .note("note-\(note.id.uuidString)")
 
         return HStack(spacing: 9) {
             Image(systemName: "globe")
@@ -92,7 +92,7 @@ public struct GlobalBlocksSidebarSection: View {
                 .frame(width: 18)
 
             Text(note.title.isEmpty ? L10n.untitledNote : note.title)
-                .font(.subheadline.weight(isActiveInNotes ? .semibold : .regular))
+                .font(.subheadline.weight(isActiveNote ? .semibold : .regular))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
 
@@ -108,7 +108,7 @@ public struct GlobalBlocksSidebarSection: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background {
-            if isActiveInNotes {
+            if isActiveNote {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(color.opacity(0.12))
             }
@@ -156,7 +156,7 @@ public struct GlobalBlocksSidebarSection: View {
             Button {
                 viewModel.openGlobalNoteInNotes(note)
             } label: {
-                Label("Abrir em Notas", systemImage: "doc.text")
+                Label("Abrir nota", systemImage: "doc.text")
             }
 
             Divider()

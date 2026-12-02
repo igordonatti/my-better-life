@@ -353,6 +353,11 @@ public struct MyBetterLifeRootView: View {
                 isMacInspectorPresented = true
             }
         }
+        .onChange(of: viewModel.editorTabOpenCounter) { _, _ in
+            if viewModel.activeEditorTab != nil && !isMacInspectorPresented {
+                isMacInspectorPresented = true
+            }
+        }
     }
 
     private var sidebarToggleButton: some View {
@@ -1750,12 +1755,7 @@ public struct MyBetterLifeRootView: View {
 
         case .searchResult(let result):
             if let note = result.note {
-                viewModel.selectedSection = .notes
-                if viewModel.notesOriginFilter == .agendaOnly {
-                    viewModel.notesOriginFilter = .all
-                }
-                viewModel.notesFilterByDay = false
-                viewModel.openNoteTab("note-\(note.id.uuidString)")
+                viewModel.openGlobalNoteInNotes(note)
             } else {
                 viewModel.selectedSection = .agenda
                 viewModel.selectDate(result.targetDate)
