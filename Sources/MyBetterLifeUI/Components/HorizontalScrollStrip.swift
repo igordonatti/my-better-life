@@ -19,9 +19,19 @@ public struct HorizontalScrollMetrics: Equatable, Sendable {
     }
 
     public static let tolerance: CGFloat = 2
+    public static let minimumUpdateDelta: CGFloat = 1
+
+    public var isValid: Bool {
+        contentOffsetX.isFinite
+            && contentWidth.isFinite
+            && containerWidth.isFinite
+            && contentWidth > 0
+            && containerWidth > 0
+    }
 
     public var maxOffsetX: CGFloat {
-        max(0, contentWidth - containerWidth)
+        guard isValid else { return 0 }
+        return max(0, contentWidth - containerWidth)
     }
 
     public var hasOverflow: Bool {
@@ -41,9 +51,57 @@ public struct HorizontalScrollMetrics: Equatable, Sendable {
         minimumStep: CGFloat = 140,
         viewportFraction: CGFloat = 0.65
     ) -> CGFloat {
+        guard isValid else { return 0 }
         let step = max(minimumStep, containerWidth * viewportFraction)
         let raw = contentOffsetX + direction * step
         return min(max(0, raw), maxOffsetX)
+    }
+
+    /// Returns a normalized copy with whole-point dimensions and `contentOffsetX` clamped to `0...maxOffsetX`.
+    public func normalized() -> HorizontalScrollMetrics {
+        guard isValid else {
+            return HorizontalScrollMetrics()
+        }
+        let roundedContentWidth = contentWidth.rounded()
+        let roundedContainerWidth = containerWidth.rounded()
+        let maxOffset = max(0, roundedContentWidth - roundedContainerWidth)
+        let clampedOffset = min(max(0, contentOffsetX.rounded()), maxOffset)
+        return HorizontalScrollMetrics(
+            contentOffsetX: clampedOffset,
+            contentWidth: roundedContentWidth,
+            containerWidth: roundedContainerWidth
+        )
+    }
+
+    /// Reconciles an incoming scroll geometry sample against the current stable metrics.
+    /// Ignores transient zero/negative/non-finite layout passes and subpixel jitter below `minimumDelta`.
+    public func reconciling(
+        with incoming: HorizontalScrollMetrics,
+        minimumDelta: CGFloat = Self.minimumUpdateDelta
+    ) -> HorizontalScrollMetrics {
+        guard incoming.isValid else {
+            return self
+        }
+
+        let candidate = incoming.normalized()
+
+        guard isValid else {
+            return candidate
+        }
+
+        if candidate.canScrollLeft != canScrollLeft || candidate.canScrollRight != canScrollRight {
+            return candidate
+        }
+
+        let offsetDelta = abs(incoming.contentOffsetX - contentOffsetX)
+        let contentDelta = abs(incoming.contentWidth - contentWidth)
+        let containerDelta = abs(incoming.containerWidth - containerWidth)
+
+        if offsetDelta < minimumDelta && contentDelta < minimumDelta && containerDelta < minimumDelta {
+            return self
+        }
+
+        return candidate
     }
 }
 
@@ -53,7 +111,7 @@ public struct HorizontalScrollStrip<Content: View>: View {
     public let fadeColor: Color?
     public let content: () -> Content
 
-    @State private var scrollPosition = ScrollPosition(edge: .leading)
+    @State private var scrollPosition = ScrollPosition()
     @State private var metrics = HorizontalScrollMetrics()
 
     public init(
@@ -76,24 +134,27 @@ public struct HorizontalScrollStrip<Content: View>: View {
                 containerWidth: geometry.containerSize.width
             )
         } action: { _, newValue in
-            metrics = newValue
+            let reconciled = metrics.reconciling(with: newValue)
+            if reconciled != metrics {
+                metrics = reconciled
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .leading) {
-            if metrics.canScrollLeft {
-                edgeControl(direction: -1)
-                    .transition(.opacity)
-            }
+            edgeControl(direction: -1)
+                .opacity(metrics.canScrollLeft ? 1 : 0)
+                .allowsHitTesting(metrics.canScrollLeft)
+                .accessibilityHidden(!metrics.canScrollLeft)
+                .animation(.easeInOut(duration: 0.16), value: metrics.canScrollLeft)
         }
         .overlay(alignment: .trailing) {
-            if metrics.canScrollRight {
-                edgeControl(direction: 1)
-                    .transition(.opacity)
-            }
+            edgeControl(direction: 1)
+                .opacity(metrics.canScrollRight ? 1 : 0)
+                .allowsHitTesting(metrics.canScrollRight)
+                .accessibilityHidden(!metrics.canScrollRight)
+                .animation(.easeInOut(duration: 0.16), value: metrics.canScrollRight)
         }
-        .animation(.easeInOut(duration: 0.16), value: metrics.canScrollLeft)
-        .animation(.easeInOut(duration: 0.16), value: metrics.canScrollRight)
     }
 
     private func edgeControl(direction: CGFloat) -> some View {
@@ -136,19 +197,28 @@ public struct HorizontalScrollStrip<Content: View>: View {
 }
 
 /// Reusable horizontal scrollable category chip strip used in Block Inspector and Notes Editor.
-public struct CategoryChipStrip: View {
+public struct CategoryChipStrip: View, Equatable {
     public let categories: [BlockCategory]
     public let selectedCategoryID: UUID?
+    public let targetID: String?
     public let onSelect: (UUID?) -> Void
 
     public init(
         categories: [BlockCategory],
         selectedCategoryID: UUID?,
+        targetID: String? = nil,
         onSelect: @escaping (UUID?) -> Void
     ) {
         self.categories = categories
         self.selectedCategoryID = selectedCategoryID
+        self.targetID = targetID
         self.onSelect = onSelect
+    }
+
+    nonisolated public static func == (lhs: CategoryChipStrip, rhs: CategoryChipStrip) -> Bool {
+        lhs.categories == rhs.categories
+            && lhs.selectedCategoryID == rhs.selectedCategoryID
+            && lhs.targetID == rhs.targetID
     }
 
     public var body: some View {

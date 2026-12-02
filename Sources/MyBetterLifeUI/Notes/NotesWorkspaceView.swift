@@ -1192,10 +1192,12 @@ public struct UnifiedNoteEditorView: View {
             // Compact category chips
             CategoryChipStrip(
                 categories: store.categories,
-                selectedCategoryID: item.category?.id
+                selectedCategoryID: item.category?.id,
+                targetID: item.id
             ) { categoryID in
                 viewModel.updateUnifiedNoteCategory(categoryID, for: item, in: store)
             }
+            .equatable()
         }
     }
 }
