@@ -660,138 +660,159 @@ public struct MyBetterLifeRootView: View {
 
     private func unifiedEditorTabBar(tabs: [ResolvedUnifiedEditorTab]) -> some View {
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                HorizontalScrollStrip(fadeColor: AppTheme.canvasBackground) {
-                    HStack(spacing: 4) {
-                        ForEach(tabs) { entry in
-                            let isActive = viewModel.activeEditorTab == entry.tabRef
-                            let isTearingThis = tearingOffTabRef == entry.tabRef
-                            let accent = Color(hex: entry.accentColorHex)
+            HStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    HorizontalScrollStrip(fadeColor: AppTheme.canvasBackground) {
+                        HStack(spacing: 4) {
+                            ForEach(tabs) { entry in
+                                let isActive = viewModel.activeEditorTab == entry.tabRef
+                                let isTearingThis = tearingOffTabRef == entry.tabRef
+                                let accent = Color(hex: entry.accentColorHex)
 
-                            HStack(spacing: 6) {
-                                switch entry {
-                                case .agendaItem(_, let occ):
-                                    if occ.isGlobalLinked {
-                                        Image(systemName: "globe")
+                                HStack(spacing: 6) {
+                                    switch entry {
+                                    case .agendaItem(_, let occ):
+                                        if occ.isGlobalLinked {
+                                            Image(systemName: "globe")
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .foregroundStyle(accent)
+                                        } else {
+                                            Circle()
+                                                .fill(accent)
+                                                .frame(width: 7, height: 7)
+                                        }
+                                    case .note(let item):
+                                        Image(systemName: item.isGlobal ? "globe" : "doc.text")
                                             .font(.system(size: 10, weight: .semibold))
                                             .foregroundStyle(accent)
-                                    } else {
-                                        Circle()
-                                            .fill(accent)
-                                            .frame(width: 7, height: 7)
                                     }
-                                case .note(let item):
-                                    Image(systemName: item.isGlobal ? "globe" : "doc.text")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(accent)
-                                }
 
-                                Text(entry.title)
-                                    .font(.caption.weight(isActive ? .semibold : .medium))
-                                    .foregroundStyle(isActive ? .primary : .secondary)
-                                    .lineLimit(1)
-                                    .frame(maxWidth: 140, alignment: .leading)
+                                    Text(entry.title)
+                                        .font(.caption.weight(isActive ? .semibold : .medium))
+                                        .foregroundStyle(isActive ? .primary : .secondary)
+                                        .lineLimit(1)
+                                        .frame(maxWidth: 140, alignment: .leading)
 
-                                Button {
-                                    withAnimation(.easeInOut(duration: 0.14)) {
-                                        viewModel.closeEditorTab(entry.tabRef)
-                                    }
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.tertiary)
-                                        .frame(width: 16, height: 16)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.interactive(cornerRadius: 4))
-                                .help("Fechar aba (⌘W)")
-                            }
-                            .padding(.leading, 9)
-                            .padding(.trailing, 5)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(isTearingThis && isTearOffThresholdReached
-                                          ? Color.accentColor.opacity(0.18)
-                                          : (isActive ? AppTheme.canvasBackground : AppTheme.secondarySurface.opacity(0.65)))
-                            )
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .strokeBorder(
-                                        isTearingThis && isTearOffThresholdReached
-                                            ? Color.accentColor
-                                            : (isActive ? accent.opacity(0.5) : AppTheme.hairline.opacity(0.5)),
-                                        style: isTearingThis && isTearOffThresholdReached
-                                            ? StrokeStyle(lineWidth: 1.4, dash: [4, 2])
-                                            : StrokeStyle(lineWidth: isActive ? 1.1 : 0.6)
-                                    )
-                            }
-                            .scaleEffect(isTearingThis ? 0.96 : 1.0)
-                            .opacity(isTearingThis && isTearOffThresholdReached ? 0.72 : 1.0)
-                            .contentShape(Rectangle())
-                            .interactiveHover(cornerRadius: 7)
-                            .onTapGesture {
-                                viewModel.openEditorTab(entry.tabRef)
-                            }
-                            .gesture(
-                                DragGesture(minimumDistance: 10, coordinateSpace: .global)
-                                    .onChanged { value in
-                                        guard entry.detachedTarget != nil else { return }
-                                        tearingOffTabRef = entry.tabRef
-                                        let pointer = NSEvent.mouseLocation
-                                        let outsideMainWindow = NSApp?.keyWindow.map { !$0.frame.contains(pointer) } ?? false
-                                        let pulledFar = hypot(value.translation.width, value.translation.height) > 58
-                                        isTearOffThresholdReached = outsideMainWindow || pulledFar
-                                    }
-                                    .onEnded { value in
-                                        let pointer = NSEvent.mouseLocation
-                                        let outsideMainWindow = NSApp?.keyWindow.map { !$0.frame.contains(pointer) } ?? false
-                                        let pulledFar = hypot(value.translation.width, value.translation.height) > 58
-                                        let shouldDetach = outsideMainWindow || pulledFar
-                                        tearingOffTabRef = nil
-                                        isTearOffThresholdReached = false
-
-                                        if shouldDetach, let target = entry.detachedTarget {
-                                            windowCoordinator.registerDropPoint(pointer, for: target)
-                                            openWindow(id: DetachedEditorTarget.windowID, value: target)
+                                    Button {
+                                        withAnimation(.easeInOut(duration: 0.14)) {
                                             viewModel.closeEditorTab(entry.tabRef)
                                         }
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundStyle(.tertiary)
+                                            .frame(width: 16, height: 16)
+                                            .contentShape(Rectangle())
                                     }
-                            )
-                            .contextMenu {
-                                if let target = entry.detachedTarget {
+                                    .buttonStyle(.interactive(cornerRadius: 4))
+                                    .help("Fechar aba (⌘W)")
+                                }
+                                .padding(.leading, 9)
+                                .padding(.trailing, 5)
+                                .padding(.vertical, 6)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(isTearingThis && isTearOffThresholdReached
+                                              ? Color.accentColor.opacity(0.18)
+                                              : (isActive ? AppTheme.canvasBackground : AppTheme.secondarySurface.opacity(0.65)))
+                                )
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(
+                                            isTearingThis && isTearOffThresholdReached
+                                                ? Color.accentColor
+                                                : (isActive ? accent.opacity(0.5) : AppTheme.hairline.opacity(0.5)),
+                                            style: isTearingThis && isTearOffThresholdReached
+                                                ? StrokeStyle(lineWidth: 1.4, dash: [4, 2])
+                                                : StrokeStyle(lineWidth: isActive ? 1.1 : 0.6)
+                                        )
+                                }
+                                .scaleEffect(isTearingThis ? 0.96 : 1.0)
+                                .opacity(isTearingThis && isTearOffThresholdReached ? 0.72 : 1.0)
+                                .contentShape(Rectangle())
+                                .interactiveHover(cornerRadius: 7)
+                                .onTapGesture {
+                                    viewModel.openEditorTab(entry.tabRef)
+                                }
+                                .gesture(
+                                    DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                                        .onChanged { value in
+                                            guard entry.detachedTarget != nil else { return }
+                                            tearingOffTabRef = entry.tabRef
+                                            let pointer = NSEvent.mouseLocation
+                                            let outsideMainWindow = NSApp?.keyWindow.map { !$0.frame.contains(pointer) } ?? false
+                                            let pulledFar = hypot(value.translation.width, value.translation.height) > 58
+                                            isTearOffThresholdReached = outsideMainWindow || pulledFar
+                                        }
+                                        .onEnded { value in
+                                            let pointer = NSEvent.mouseLocation
+                                            let outsideMainWindow = NSApp?.keyWindow.map { !$0.frame.contains(pointer) } ?? false
+                                            let pulledFar = hypot(value.translation.width, value.translation.height) > 58
+                                            let shouldDetach = outsideMainWindow || pulledFar
+                                            tearingOffTabRef = nil
+                                            isTearOffThresholdReached = false
+
+                                            if shouldDetach, let target = entry.detachedTarget {
+                                                windowCoordinator.registerDropPoint(pointer, for: target)
+                                                openWindow(id: DetachedEditorTarget.windowID, value: target)
+                                                viewModel.closeEditorTab(entry.tabRef)
+                                            }
+                                        }
+                                )
+                                .contextMenu {
+                                    if let target = entry.detachedTarget {
+                                        Button {
+                                            openWindow(id: DetachedEditorTarget.windowID, value: target)
+                                            viewModel.closeEditorTab(entry.tabRef)
+                                        } label: {
+                                            Label("Destacar em nova janela (⌘⇧O)", systemImage: "arrow.up.forward.app")
+                                        }
+                                    }
+
                                     Button {
-                                        openWindow(id: DetachedEditorTarget.windowID, value: target)
                                         viewModel.closeEditorTab(entry.tabRef)
                                     } label: {
-                                        Label("Destacar em nova janela (⌘⇧O)", systemImage: "arrow.up.forward.app")
+                                        Label("Fechar aba (⌘W)", systemImage: "xmark")
                                     }
                                 }
-
-                                Button {
-                                    viewModel.closeEditorTab(entry.tabRef)
-                                } label: {
-                                    Label("Fechar aba (⌘W)", systemImage: "xmark")
-                                }
+                                .id(entry.tabRef)
                             }
-                            .id(entry.tabRef)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        MacTitlebarDoubleClickAction.current().perform(on: NSApp.currentEvent?.window ?? NSApp.keyWindow)
+                    }
+                    .onChange(of: viewModel.activeEditorTab) { _, newTab in
+                        if let newTab {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                proxy.scrollTo(newTab, anchor: .center)
+                            }
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
                 }
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) {
-                    MacTitlebarDoubleClickAction.current().perform(on: NSApp.currentEvent?.window ?? NSApp.keyWindow)
+
+                Rectangle()
+                    .fill(AppTheme.hairline.opacity(0.7))
+                    .frame(width: 0.75, height: 18)
+
+                Button {
+                    _ = viewModel.createStandaloneNote(in: store, switchToNotesSection: false)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
                 }
-                .onChange(of: viewModel.activeEditorTab) { _, newTab in
-                    if let newTab {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            proxy.scrollTo(newTab, anchor: .center)
-                        }
-                    }
-                }
+                .buttonStyle(.interactive(cornerRadius: 6))
+                .help("Nova nota")
+                .accessibilityLabel("Nova nota")
+                .padding(.horizontal, 7)
             }
+            .frame(height: MacWindowChromeMetrics.topRowHeight)
 
             if isTearOffThresholdReached {
                 HStack(spacing: 6) {

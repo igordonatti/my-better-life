@@ -1696,7 +1696,10 @@ public final class PlannerViewModel {
     }
 
     @discardableResult
-    public func createStandaloneNote(in store: PlannerStore) -> StandaloneNote {
+    public func createStandaloneNote(
+        in store: PlannerStore,
+        switchToNotesSection: Bool = true
+    ) -> StandaloneNote {
         let note = StandaloneNote(
             title: "",
             noteMarkdown: "",
@@ -1704,7 +1707,9 @@ public final class PlannerViewModel {
             categoryID: selectedCategoryFilterID
         )
         store.upsertNote(note)
-        selectedSection = .notes
+        if switchToNotesSection {
+            selectedSection = .notes
+        }
         if notesOriginFilter == .agendaOnly {
             notesOriginFilter = .all
         }
