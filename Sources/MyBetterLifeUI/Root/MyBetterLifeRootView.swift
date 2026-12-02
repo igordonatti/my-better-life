@@ -708,7 +708,7 @@ public struct MyBetterLifeRootView: View {
                             }
                             .padding(.leading, 9)
                             .padding(.trailing, 5)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 5)
                             .background(
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                                     .fill(isTearingThis && isTearOffThresholdReached
@@ -778,8 +778,9 @@ public struct MyBetterLifeRootView: View {
                         }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, 6)
                 }
+                .frame(height: MacWindowChromeMetrics.topRowHeight)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) {
                     MacTitlebarDoubleClickAction.current().perform(on: NSApp.currentEvent?.window ?? NSApp.keyWindow)
