@@ -369,4 +369,38 @@ struct NotesTabsViewModelTests {
         #expect(vm.selectedSection == .agenda)
         #endif
     }
+
+    @Test("Creating a standalone note from the tab bar keeps the active section unchanged and focuses the title")
+    func createStandaloneNoteWithoutSwitchingSectionPreservesActiveSection() {
+        let store = PlannerStore(inMemory: true)
+        let vm = PlannerViewModel()
+        let day = Calendar.current.startOfDay(for: Date())
+
+        // Start in Agenda with an open block tab
+        vm.selectedSection = .agenda
+        let block = vm.createTimedBlock(on: day, startMinute: 540, endMinute: 600, in: store)
+        let blockTab = UnifiedEditorTabRef.agendaItem(.block(block.id))
+
+        let noteFromAgenda = vm.createStandaloneNote(in: store, switchToNotesSection: false)
+        let noteFromAgendaID = "note-\(noteFromAgenda.id.uuidString)"
+        let noteFromAgendaTab = UnifiedEditorTabRef.note(noteFromAgendaID)
+
+        #expect(vm.selectedSection == .agenda)
+        #expect(vm.openEditorTabs == [blockTab, noteFromAgendaTab])
+        #expect(vm.activeEditorTab == noteFromAgendaTab)
+        #expect(vm.selectedNoteItemID == noteFromAgendaID)
+        #expect(vm.shouldFocusNoteTitleField == true)
+
+        // When on Notes, stays on Notes and appends another tab
+        vm.selectedSection = .notes
+        vm.shouldFocusNoteTitleField = false
+        let noteFromNotes = vm.createStandaloneNote(in: store, switchToNotesSection: false)
+        let noteFromNotesID = "note-\(noteFromNotes.id.uuidString)"
+        let noteFromNotesTab = UnifiedEditorTabRef.note(noteFromNotesID)
+
+        #expect(vm.selectedSection == .notes)
+        #expect(vm.openEditorTabs == [blockTab, noteFromAgendaTab, noteFromNotesTab])
+        #expect(vm.activeEditorTab == noteFromNotesTab)
+        #expect(vm.shouldFocusNoteTitleField == true)
+    }
 }
